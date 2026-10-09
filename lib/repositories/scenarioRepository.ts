@@ -84,7 +84,8 @@ export async function saveScenario(data: SaveScenarioInput): Promise<boolean> {
         scenario_name = EXCLUDED.scenario_name,
         rainfall_event_mm = EXCLUDED.rainfall_event_mm,
         inputs = EXCLUDED.inputs,
-        results = EXCLUDED.results`,
+        results = EXCLUDED.results,
+        created_at = clock_timestamp()`,
       [
         data.scenarioHash,
         data.scenarioName,

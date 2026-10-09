@@ -196,8 +196,8 @@ export interface ModelMetadata {
   id: string;
   name: string;
   version: string;
-  type: "baseline_gradient_boost" | "spatiotemporal_lstm" | "physics_informed_pinn";
-  status: "active_production" | "challenger_evaluation" | "archive";
+  type: "baseline_gradient_boost" | "spatiotemporal_lstm" | "physics_informed_pinn" | "physical_basis_surrogate";
+  status: "active_production" | "challenger_evaluation" | "archive" | "certified_surrogate";
   description: string;
   metrics: {
     crpsScore: number; // Continuous Ranked Probability Score
@@ -206,6 +206,9 @@ export interface ModelMetadata {
     f1Score: number;
     falseAlertRate: number; // FAR (want < 0.12)
     latencyMs: number;
+    r2Score?: number;
+    maeML?: number;
+    checksumSha256?: string;
   };
   trainingWindow: string;
   dataSources: string[];

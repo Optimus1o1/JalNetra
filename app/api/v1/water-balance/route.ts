@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAllSites, getSitesByWard } from "@/lib/repositories/catchmentSiteRepository";
+import { getAllSites, getSitesByWard, getSiteById } from "@/lib/repositories/catchmentSiteRepository";
 import { calculateHarvestableVolume } from "@/lib/domain/rainwaterEngine";
 import { computeStorageMassBalance } from "@/lib/domain/storageBalance";
 import { matchNonPotableDemand } from "@/lib/domain/demandMatcher";
@@ -9,14 +9,38 @@ import { clampNumber } from "@/lib/security/sanitize";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
+  const siteIdParam = searchParams.get("siteId") || searchParams.get("site");
   const rainfallParam = searchParams.get("rainfall");
   const wardParam = searchParams.get("ward");
   const rainfallMm = clampNumber(rainfallParam ? parseFloat(rainfallParam) : 55.0, 0, 500, 55.0);
   const wardNum = wardParam ? parseInt(wardParam, 10) : null;
 
-  const { sites, operationalMode, fromDb } = wardNum !== null && !isNaN(wardNum)
-    ? await getSitesByWard(wardNum)
-    : await getAllSites();
+  let sites: any[] = [];
+  let operationalMode: any = "FALLBACK_MODE";
+  let fromDb = false;
+
+  if (siteIdParam) {
+    const singleResult = await getSiteById(siteIdParam);
+    if (!singleResult.site) {
+      return NextResponse.json(
+        { error: `Catchment site '${siteIdParam}' not found`, operationalMode: singleResult.operationalMode },
+        { status: 404 }
+      );
+    }
+    sites = [singleResult.site];
+    operationalMode = singleResult.operationalMode;
+    fromDb = singleResult.fromDb;
+  } else if (wardNum !== null && !isNaN(wardNum)) {
+    const wardRes = await getSitesByWard(wardNum);
+    sites = wardRes.sites;
+    operationalMode = wardRes.operationalMode;
+    fromDb = wardRes.fromDb;
+  } else {
+    const allRes = await getAllSites();
+    sites = allRes.sites;
+    operationalMode = allRes.operationalMode;
+    fromDb = allRes.fromDb;
+  }
 
 
   let totalGrossRainL = 0;
@@ -79,6 +103,15 @@ export async function GET(request: NextRequest) {
     timestamp: new Date().toISOString(),
     operationalMode,
     dataSource: fromDb ? "POSTGRESQL_POSTGIS" : "IN_MEMORY_CALIBRATED_FALLBACK",
+    dataQuality: "VALID",
+    calculationVersion: "2.1.0",
+    modelVersion: "1.4.0",
+    metricCategory: "MODELED",
+    assumptions: [
+      "Level-pool reservoir routing with zero negative storage constraint (S >= 0, S <= C)",
+      "Daily non-potable reuse demand withdrawal has priority over infiltration",
+      "Aquifer recharge throttled to 40% of vadose capacity during acute event to prevent localized surface mounding",
+    ],
     eventRainfallMm: rainfallMm,
     summary: {
       totalGrossRainfallML: Number((totalGrossRainL / 1_000_000).toFixed(3)),

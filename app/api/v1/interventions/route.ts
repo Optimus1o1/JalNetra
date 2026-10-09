@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAllInterventions, FALLBACK_INTERVENTIONS } from "@/lib/repositories/interventionRepository";
+import { getAllInterventions, getInterventionsBySiteId, FALLBACK_INTERVENTIONS } from "@/lib/repositories/interventionRepository";
 import { InterventionOption } from "@/lib/domain/types";
 
 // Preserve backward-compatible export for tests and legacy callers
@@ -8,8 +8,11 @@ export const MUNICIPAL_INTERVENTIONS: InterventionOption[] = FALLBACK_INTERVENTI
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const statusParam = searchParams.get("status");
+  const siteIdParam = searchParams.get("siteId") || searchParams.get("site_id");
 
-  const { interventions: list, operationalMode, fromDb } = await getAllInterventions(statusParam);
+  const { interventions: list, operationalMode, fromDb } = siteIdParam
+    ? await getInterventionsBySiteId(siteIdParam)
+    : await getAllInterventions(statusParam);
 
   const totalCost = list.reduce((sum, i) => sum + i.estimatedCostINR, 0);
   const totalAnnualHarvestML = list.reduce((sum, i) => sum + i.annualHarvestPotentialML, 0);

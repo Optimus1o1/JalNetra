@@ -109,7 +109,29 @@ const SELECT_FIELDS = `
   implementation_timeline_weeks, status, owner, provenance
 `;
 
+let interventionsCache: InterventionOption[] | null = null;
+let interventionsCacheExpiresAt = 0;
+const INTERVENTIONS_CACHE_TTL_MS = 60_000;
+
+export function clearInterventionsCache(): void {
+  interventionsCache = null;
+  interventionsCacheExpiresAt = 0;
+}
+
 export async function getAllInterventions(statusFilter?: string | null): Promise<InterventionsRepoResult> {
+  const now = Date.now();
+  if (interventionsCache && interventionsCache.length > 0 && now < interventionsCacheExpiresAt) {
+    let cached = interventionsCache;
+    if (statusFilter) {
+      cached = cached.filter((i) => i.status.toLowerCase() === statusFilter.toLowerCase());
+    }
+    return {
+      interventions: cached,
+      operationalMode: "DATABASE_MODE",
+      fromDb: true,
+    };
+  }
+
   const pool = getPgPool();
   if (pool) {
     try {
@@ -119,6 +141,10 @@ export async function getAllInterventions(statusFilter?: string | null): Promise
       const params = statusFilter ? [statusFilter] : [];
       const res = await pool.query(query, params);
       if (res.rows && res.rows.length > 0) {
+        if (!statusFilter) {
+          interventionsCache = res.rows.map(mapRowToIntervention);
+          interventionsCacheExpiresAt = now + INTERVENTIONS_CACHE_TTL_MS;
+        }
         return {
           interventions: res.rows.map(mapRowToIntervention),
           operationalMode: "DATABASE_MODE",
@@ -143,6 +169,18 @@ export async function getAllInterventions(statusFilter?: string | null): Promise
 }
 
 export async function getInterventionByKey(key: string): Promise<InterventionRepoSingleResult> {
+  const allRes = await getAllInterventions();
+  if (allRes.fromDb && interventionsCache) {
+    const found = interventionsCache.find((i) => i.id === key);
+    if (found) {
+      return {
+        intervention: found,
+        operationalMode: allRes.operationalMode,
+        fromDb: true,
+      };
+    }
+  }
+
   const pool = getPgPool();
   if (pool) {
     try {
@@ -169,6 +207,18 @@ export async function getInterventionByKey(key: string): Promise<InterventionRep
 }
 
 export async function getInterventionsBySiteId(siteId: string): Promise<InterventionsRepoResult> {
+  const allRes = await getAllInterventions();
+  if (allRes.fromDb && interventionsCache) {
+    const matched = interventionsCache.filter((i) => i.siteId === siteId);
+    if (matched.length > 0) {
+      return {
+        interventions: matched,
+        operationalMode: allRes.operationalMode,
+        fromDb: true,
+      };
+    }
+  }
+
   const pool = getPgPool();
   if (pool) {
     try {

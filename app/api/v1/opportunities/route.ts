@@ -3,13 +3,18 @@ import {
   getAllSites,
   getSitesByWard,
   getSitesByViewport,
+  getSiteById,
   CatchmentSitesRepoResult,
 } from "@/lib/repositories/catchmentSiteRepository";
 import { calculateHarvestableVolume, calculateWardHarvestableOpportunity } from "@/lib/domain/rainwaterEngine";
+import { computeStorageMassBalance } from "@/lib/domain/storageBalance";
+import { matchNonPotableDemand } from "@/lib/domain/demandMatcher";
+import { assessRechargeSuitability } from "@/lib/domain/rechargeSuitability";
 import { clampNumber } from "@/lib/security/sanitize";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
+  const siteIdParam = searchParams.get("siteId") || searchParams.get("site");
   const wardParam = searchParams.get("ward");
   const rainfallParam = searchParams.get("rainfall");
   const bboxParam = searchParams.get("bbox");
@@ -20,6 +25,54 @@ export async function GET(request: NextRequest) {
 
   const rainfallMm = clampNumber(rainfallParam ? parseFloat(rainfallParam) : 45.0, 0, 500, 45.0);
   const targetWard = wardParam ? parseInt(wardParam, 10) : null;
+
+  // Single-site authoritative opportunity evaluation
+  if (siteIdParam) {
+    const { site, operationalMode, fromDb } = await getSiteById(siteIdParam);
+    if (!site) {
+      return NextResponse.json(
+        {
+          error: `Catchment site '${siteIdParam}' not found`,
+          operationalMode,
+        },
+        { status: 404 }
+      );
+    }
+
+    const opportunity = calculateHarvestableVolume(site, rainfallMm);
+    const rechargeAssessment = assessRechargeSuitability(site);
+    const baselineBalance = computeStorageMassBalance({
+      previousStorageL: site.currentTankStorageL,
+      inflowL: opportunity.harvestableVolumeL,
+      reuseWithdrawalL: site.dailyNonPotableDemandL,
+      rechargeInfiltrationL: 0,
+      tankCapacityL: site.existingTankCapacityL,
+    });
+    const demandMatch = matchNonPotableDemand(site, baselineBalance.currentStorageL);
+
+    return NextResponse.json({
+      status: "success",
+      timestamp: new Date().toISOString(),
+      operationalMode,
+      dataSource: fromDb ? "POSTGRESQL_POSTGIS" : "IN_MEMORY_CALIBRATED_FALLBACK",
+      dataQuality: "VALID",
+      calculationVersion: "2.1.0",
+      modelVersion: "1.4.0",
+      metricCategory: "MODELED",
+      assumptions: [
+        "Rational Method rooftop runoff generation (C = 0.85, η = 0.85)",
+        "3-day non-potable dry spell buffer sizing for recommended storage",
+        "Vadose zone percolation clearance >= 1.0m MSL for recharge eligibility",
+      ],
+      eventRainfallMm: rainfallMm,
+      site,
+      opportunity,
+      baselineBalance,
+      demandMatch,
+      rechargeAssessment,
+      provenance: "SIMULATED",
+    });
+  }
 
   let queryResult: CatchmentSitesRepoResult;
 

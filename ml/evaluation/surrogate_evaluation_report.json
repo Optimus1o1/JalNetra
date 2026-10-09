@@ -1,0 +1,148 @@
+{
+  "metrics": {
+    "avoidedRunoff": {
+      "modelName": "Candidate GBR (Avoided Runoff)",
+      "sampleCount": 720,
+      "mae": 0.004237,
+      "rmse": 0.008689,
+      "bias": 2.5e-05,
+      "r2Score": 0.995378,
+      "negViolations": 0,
+      "violationRate": 0.0
+    },
+    "capturedVolume": {
+      "modelName": "Candidate GBR (Captured Volume)",
+      "sampleCount": 720,
+      "mae": 0.003273,
+      "rmse": 0.007851,
+      "bias": 0.000151,
+      "r2Score": 0.996464,
+      "negViolations": 0,
+      "violationRate": 0.0
+    },
+    "baselineAvoidedRunoff": {
+      "modelName": "Baseline OLS (Avoided Runoff)",
+      "sampleCount": 720,
+      "mae": 0.062582,
+      "rmse": 0.086036,
+      "bias": -0.002373,
+      "r2Score": 0.546854,
+      "negViolations": 63,
+      "violationRate": 0.0875
+    },
+    "baselineCapturedVolume": {
+      "modelName": "Baseline OLS (Captured Volume)",
+      "sampleCount": 720,
+      "mae": 0.065734,
+      "rmse": 0.089107,
+      "bias": -0.00281,
+      "r2Score": 0.544513,
+      "negViolations": 57,
+      "violationRate": 0.0792
+    },
+    "subgroupsAvoided": {
+      "DELUGE_LARGE": {
+        "samples": 108,
+        "mae": 0.00204,
+        "r2": 0.9996
+      },
+      "DELUGE_MEDIUM": {
+        "samples": 124,
+        "mae": 0.00312,
+        "r2": 0.997
+      },
+      "DELUGE_SMALL": {
+        "samples": 128,
+        "mae": 0.00591,
+        "r2": 0.9839
+      },
+      "LOW_LARGE": {
+        "samples": 38,
+        "mae": 0.0072,
+        "r2": 0.9791
+      },
+      "LOW_MEDIUM": {
+        "samples": 40,
+        "mae": 0.00451,
+        "r2": 0.9402
+      },
+      "LOW_SMALL": {
+        "samples": 42,
+        "mae": 0.00433,
+        "r2": 0.5397
+      },
+      "MODERATE_LARGE": {
+        "samples": 75,
+        "mae": 0.00285,
+        "r2": 0.998
+      },
+      "MODERATE_MEDIUM": {
+        "samples": 85,
+        "mae": 0.00649,
+        "r2": 0.984
+      },
+      "MODERATE_SMALL": {
+        "samples": 80,
+        "mae": 0.00358,
+        "r2": 0.9851
+      }
+    },
+    "subgroupsCaptured": {
+      "DELUGE_LARGE": {
+        "samples": 108,
+        "mae": 0.00152,
+        "r2": 0.9998
+      },
+      "DELUGE_MEDIUM": {
+        "samples": 124,
+        "mae": 0.00268,
+        "r2": 0.9974
+      },
+      "DELUGE_SMALL": {
+        "samples": 128,
+        "mae": 0.00503,
+        "r2": 0.9875
+      },
+      "LOW_LARGE": {
+        "samples": 38,
+        "mae": 0.00648,
+        "r2": 0.9825
+      },
+      "LOW_MEDIUM": {
+        "samples": 40,
+        "mae": 0.00246,
+        "r2": 0.977
+      },
+      "LOW_SMALL": {
+        "samples": 42,
+        "mae": 0.00074,
+        "r2": 0.9529
+      },
+      "MODERATE_LARGE": {
+        "samples": 75,
+        "mae": 0.00235,
+        "r2": 0.9987
+      },
+      "MODERATE_MEDIUM": {
+        "samples": 85,
+        "mae": 0.00574,
+        "r2": 0.9856
+      },
+      "MODERATE_SMALL": {
+        "samples": 80,
+        "mae": 0.0022,
+        "r2": 0.9948
+      }
+    },
+    "inferenceLatencyMs": 0.21912130003329366,
+    "trainingDurationMs": 347.87678718566895
+  },
+  "certification": {
+    "isCertified": true,
+    "r2Pass": true,
+    "maePass": true,
+    "physPass": true,
+    "latencyPass": true
+  },
+  "checksumSha256": "2e076b3d0174ea303d838a26ccd9259aa4eda939691dbe55014d7a7315574ec7"
+}

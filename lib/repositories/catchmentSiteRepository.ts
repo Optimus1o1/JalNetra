@@ -50,22 +50,45 @@ const SELECT_FIELDS = `
   recharge_suitability, provenance
 `;
 
+let sitesCache: CatchmentSite[] | null = null;
+let sitesCacheExpiresAt = 0;
+const SITES_CACHE_TTL_MS = 60_000;
+
+export function clearCatchmentSitesCache(): void {
+  sitesCache = null;
+  sitesCacheExpiresAt = 0;
+}
+
 export async function getAllSites(options?: { limit?: number; offset?: number }): Promise<CatchmentSitesRepoResult> {
+  const now = Date.now();
+  if (sitesCache && sitesCache.length > 0 && now < sitesCacheExpiresAt) {
+    const limit = Math.max(1, Math.min(options?.limit ?? 100, 500));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const sliced = sitesCache.slice(offset, offset + limit);
+    return {
+      sites: sliced,
+      operationalMode: "DATABASE_MODE",
+      fromDb: true,
+    };
+  }
+
   const pool = getPgPool();
   if (pool) {
     try {
-      const limit = Math.max(1, Math.min(options?.limit ?? 100, 500));
-      const offset = Math.max(0, options?.offset ?? 0);
       const query = `
         SELECT ${SELECT_FIELDS}
         FROM catchment_sites
         ORDER BY ward_number ASC, site_name ASC
-        LIMIT $1 OFFSET $2
       `;
-      const res = await pool.query(query, [limit, offset]);
+      const res = await pool.query(query);
       if (res.rows && res.rows.length > 0) {
+        sitesCache = res.rows.map(mapRowToCatchmentSite);
+        sitesCacheExpiresAt = now + SITES_CACHE_TTL_MS;
+
+        const limit = Math.max(1, Math.min(options?.limit ?? 100, 500));
+        const offset = Math.max(0, options?.offset ?? 0);
         return {
-          sites: res.rows.map(mapRowToCatchmentSite),
+          sites: sitesCache.slice(offset, offset + limit),
           operationalMode: "DATABASE_MODE",
           fromDb: true,
         };
@@ -83,6 +106,18 @@ export async function getAllSites(options?: { limit?: number; offset?: number })
 }
 
 export async function getSiteById(siteKey: string): Promise<CatchmentSiteRepoSingleResult> {
+  const allRes = await getAllSites();
+  if (allRes.fromDb && sitesCache) {
+    const found = sitesCache.find((s) => s.id === siteKey);
+    if (found) {
+      return {
+        site: found,
+        operationalMode: allRes.operationalMode,
+        fromDb: true,
+      };
+    }
+  }
+
   const pool = getPgPool();
   if (pool) {
     try {
@@ -114,6 +149,18 @@ export async function getSiteById(siteKey: string): Promise<CatchmentSiteRepoSin
 }
 
 export async function getSitesByWard(wardNumber: number): Promise<CatchmentSitesRepoResult> {
+  const allRes = await getAllSites();
+  if (allRes.fromDb && sitesCache) {
+    const wardSites = sitesCache.filter((s) => s.wardNumber === wardNumber);
+    if (wardSites.length > 0) {
+      return {
+        sites: wardSites,
+        operationalMode: allRes.operationalMode,
+        fromDb: true,
+      };
+    }
+  }
+
   const pool = getPgPool();
   if (pool) {
     try {

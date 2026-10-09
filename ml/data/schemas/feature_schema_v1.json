@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "JalNetraSurrogateFeatureSchema",
+  "version": "1.0.0",
+  "sourceModelVersion": "2.1.0",
+  "description": "Formal feature and target schema for the JALNETRA rainwater and runoff surrogate model.",
+  "features": [
+    {
+      "name": "rainfallDepthMm",
+      "type": "number",
+      "unit": "mm",
+      "min": 1.0,
+      "max": 250.0,
+      "default": 65.0,
+      "description": "Precipitation event depth in millimeters"
+    },
+    {
+      "name": "catchmentAreaSqM",
+      "type": "number",
+      "unit": "m²",
+      "min": 500.0,
+      "max": 150000.0,
+      "default": 5000.0,
+      "description": "Catchment/rooftop footprint area in square meters"
+    },
+    {
+      "name": "runoffCoefficient",
+      "type": "number",
+      "unit": "dimensionless",
+      "min": 0.35,
+      "max": 0.95,
+      "default": 0.85,
+      "description": "Pre-intervention surface runoff coefficient"
+    },
+    {
+      "name": "collectionEfficiency",
+      "type": "number",
+      "unit": "dimensionless",
+      "min": 0.60,
+      "max": 0.95,
+      "default": 0.85,
+      "description": "First-flush gutter capture efficiency"
+    },
+    {
+      "name": "addedStorageCapacityL",
+      "type": "number",
+      "unit": "L",
+      "min": 0.0,
+      "max": 500000.0,
+      "default": 50000.0,
+      "description": "Sized cistern expansion capacity in Litres"
+    },
+    {
+      "name": "initialStorageRatio",
+      "type": "number",
+      "unit": "dimensionless",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.20,
+      "description": "Pre-storm initial storage filling ratio (S_0 / S_cap)"
+    },
+    {
+      "name": "permeablePavementFractionPct",
+      "type": "number",
+      "unit": "%",
+      "min": 0.0,
+      "max": 60.0,
+      "default": 0.0,
+      "description": "Percentage of catchment retrofitted with permeable pavers"
+    },
+    {
+      "name": "dailyNonPotableDemandL",
+      "type": "number",
+      "unit": "L/day",
+      "min": 1000.0,
+      "max": 200000.0,
+      "default": 25000.0,
+      "description": "Daily facility non-potable water consumption"
+    }
+  ],
+  "targets": [
+    {
+      "name": "runoffAvoidedML",
+      "type": "number",
+      "unit": "ML",
+      "min": 0.0,
+      "description": "Total avoided uncontrolled runoff in Million Litres"
+    },
+    {
+      "name": "capturedVolumeML",
+      "type": "number",
+      "unit": "ML",
+      "min": 0.0,
+      "description": "Harvested rainwater stored and utilized in Million Litres"
+    }
+  ]
+}

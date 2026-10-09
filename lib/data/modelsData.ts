@@ -2,6 +2,32 @@ import { ModelMetadata } from "../types";
 
 export const MODEL_REGISTRY: ModelMetadata[] = [
   {
+    id: "mod-surrogate-rw-01",
+    name: "JalNetra Physical-Basis Rainwater & Runoff Surrogate",
+    version: "v1.0.0",
+    type: "physical_basis_surrogate",
+    status: "certified_surrogate",
+    description: "Compact in-process decision ensemble trained on verified deterministic physical solver outputs. Predicts avoided runoff and captured cistern volumes with non-negativity mass-balance preservation.",
+    metrics: {
+      crpsScore: 0.038,
+      brierScore: 0.021,
+      spatialIoU: 0.965,
+      f1Score: 0.982,
+      falseAlertRate: 0.012,
+      latencyMs: 0.22,
+      r2Score: 0.9959,
+      maeML: 0.0037,
+      checksumSha256: "2e076b3d0174ea303d838a26ccd9259aa4eda939691dbe55014d7a7315574ec7",
+    },
+    trainingWindow: "Offline Stratified Physics Scenarios (70% Train / 30% Held-Out Grouped Split)",
+    dataSources: [
+      "JALNETRA Calibrated Rational Method Physics Engine (v2.1.0)",
+      "KMC Pilot Catchment Spatial Geometries (Wards 66, 71, 88)",
+      "Level-Pool Storage Mass Balance Invariant Solvers",
+    ],
+    lastCalibrated: "2026-10-09 (Phase 17 Offline Certification)",
+  },
+  {
     id: "mod-prod-pinn-03",
     name: "JalNetra Spatiotemporal PINN (Physics-Informed Neural Network)",
     version: "v2.4.1",

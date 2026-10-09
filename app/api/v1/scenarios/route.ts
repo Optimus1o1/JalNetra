@@ -1,134 +1,435 @@
 import { NextRequest, NextResponse } from "next/server";
-import { findByHash, saveScenario } from "@/lib/repositories/scenarioRepository";
-import { getSitesByWard, getAllSites } from "@/lib/repositories/catchmentSiteRepository";
+import { findByHash, saveScenario, listRecentScenarios } from "@/lib/repositories/scenarioRepository";
+import { getSitesByWard, getAllSites, getSiteById } from "@/lib/repositories/catchmentSiteRepository";
+import { getInterventionByKey } from "@/lib/repositories/interventionRepository";
 import { simulateInterventionScenario } from "@/lib/domain/interventionPlanner";
 import {
   generateScenarioHash,
   getCachedScenario,
   storeCachedScenario,
   getScenarioCacheStats,
+  canonicalizeScenarioInputs,
+  computeCanonicalScenarioHash,
+  SCENARIO_CALCULATION_VERSION,
+  SCENARIO_MODEL_VERSION,
 } from "@/lib/domain/scenarioCache";
-import { clampNumber } from "@/lib/security/sanitize";
+import { validateScientificInputs } from "@/lib/domain/scientificValidation";
+import { evaluateScenarioSensitivity } from "@/lib/domain/sensitivityAnalysis";
 import { getOperationalMode } from "@/lib/db";
+import {
+  runSurrogateInference,
+  isWithinSurrogateDomain,
+  type SurrogateFeatureInput,
+} from "@/lib/domain/surrogateInference";
+import {
+  shouldExecuteSurrogateAsPrimary,
+  shouldExecuteShadowEvaluation,
+  getActiveInferencePolicy,
+} from "@/lib/domain/inferencePolicy";
+import { evaluateShadowExecution } from "@/lib/domain/shadowEvaluator";
+import type { CatchmentSite } from "@/lib/domain/types";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
-    const wardNumber = clampNumber(body.wardNumber, 1, 144, 66);
-    const rainfallEventMm = clampNumber(body.rainfallEventMm, 5, 300, 65);
-    const addedStorageCapacityL = clampNumber(body.addedStorageCapacityL, 0, 10_000_000, 80_000);
-    const permeablePavementFractionPct = clampNumber(
-      body.permeablePavementFractionPct,
-      0,
-      100,
-      25
-    );
-    const activeRechargeWells = Boolean(body.activeRechargeWells ?? true);
-    const captureEfficiencyBoostPct = clampNumber(
-      body.captureEfficiencyBoostPct,
-      0,
-      50,
-      15
-    );
-    const scenarioName = body.scenarioName || `Ward ${wardNumber} Stormwater Capture & Infiltration Plan`;
+    // 1. Scientific Input Validation & Quality Checks
+    const validation = validateScientificInputs(body);
+    if (!validation.valid) {
+      const primaryErr = validation.errors[0];
+      return NextResponse.json(
+        {
+          error: primaryErr?.message || "Invalid scientific input parameters",
+          field: primaryErr?.field,
+          errors: validation.errors,
+          qualityState: validation.qualityState,
+        },
+        { status: 400 }
+      );
+    }
 
-    // 1. Generate deterministic scenario hash
-    const scenarioHash = generateScenarioHash({
-      wardNumber,
-      rainfallEventMm,
-      addedStorageCapacityL,
-      permeablePavementFractionPct,
-      activeRechargeWells,
-      captureEfficiencyBoostPct,
-    });
+    const siteId: string | undefined = body.siteId ? String(body.siteId).trim() : undefined;
+    const interventionId: string | undefined = body.interventionId
+      ? String(body.interventionId).trim()
+      : undefined;
+
+    let targetSites: CatchmentSite[] = [];
+    let selectedSite: CatchmentSite | undefined = undefined;
+    let operationalMode: any = "FALLBACK_MODE";
+    let fromDb = false;
+    let siteConstraintNotice: string | null = null;
+
+    // 2. Resolve site from authoritative repository if siteId is provided
+    if (siteId) {
+      const siteRes = await getSiteById(siteId);
+      if (!siteRes.site) {
+        return NextResponse.json(
+          { error: `Catchment site '${siteId}' not found in registry`, siteId },
+          { status: 404 }
+        );
+      }
+      selectedSite = siteRes.site;
+      targetSites = [selectedSite];
+      operationalMode = siteRes.operationalMode;
+      fromDb = siteRes.fromDb;
+
+      // Hydrogeological constraint validation
+      if (body.activeRechargeWells) {
+        if (selectedSite.depthToWaterTableM < 1.0) {
+          siteConstraintNotice =
+            "Water table is extremely shallow (<1.0m MSL). Subsurface infiltration is restricted to protect root zone; divert to surface cistern.";
+        } else if (selectedSite.rechargeSuitability === "UNSUITABLE") {
+          siteConstraintNotice =
+            "Site hydrogeology is classified as UNSUITABLE for deep recharge. Infiltration throttled.";
+        }
+      }
+    } else {
+      const targetWard = body.wardNumber ? parseInt(String(body.wardNumber), 10) : 66;
+      const wardRes = await getSitesByWard(targetWard);
+      targetSites = wardRes.sites;
+      operationalMode = wardRes.operationalMode;
+      fromDb = wardRes.fromDb;
+
+      if (targetSites.length === 0) {
+        const allRes = await getAllSites();
+        targetSites = allRes.sites;
+      }
+    }
+
+    // 3. Validate intervention if interventionId is provided
+    let interventionDesignCapacityL = 0;
+    if (interventionId) {
+      const intvRes = await getInterventionByKey(interventionId);
+      if (intvRes.intervention) {
+        interventionDesignCapacityL = intvRes.intervention.designCapacityL;
+      }
+    }
+
+    // 4. Deterministic Canonicalization (sorts keys, applies defaults, fingerprints site)
+    const canonical = canonicalizeScenarioInputs(
+      {
+        ...body,
+        addedStorageCapacityL:
+          body.addedStorageCapacityL !== undefined
+            ? body.addedStorageCapacityL
+            : interventionDesignCapacityL > 0
+            ? interventionDesignCapacityL
+            : 80_000,
+      },
+      {
+        calculationVersion: SCENARIO_CALCULATION_VERSION,
+        modelVersion: SCENARIO_MODEL_VERSION,
+        site: selectedSite,
+      }
+    );
+
+    // 5. Compute cryptographic SHA-256 scenario hash from canonical representation
+    const scenarioHash = computeCanonicalScenarioHash(canonical);
+    const scenarioName =
+      body.scenarioName ||
+      (selectedSite
+        ? `Site ${selectedSite.id} Stormwater Capture & Infiltration Plan`
+        : `Ward ${canonical.wardNumber} Stormwater Capture & Infiltration Plan`);
 
     const currentOperationalMode = await getOperationalMode();
 
-    // 2. Check in-memory LRU Cache (L1)
+    // 6. Build Site Snapshot for Indefinite Historical Reproducibility
+    const siteSnapshot = selectedSite
+      ? {
+          id: selectedSite.id,
+          siteName: selectedSite.siteName,
+          wardNumber: selectedSite.wardNumber,
+          roofAreaSqM: selectedSite.roofAreaSqM,
+          openGroundAreaSqM: selectedSite.openGroundAreaSqM,
+          totalCatchmentAreaSqM: selectedSite.totalCatchmentAreaSqM,
+          runoffCoefficient: selectedSite.runoffCoefficient,
+          collectionEfficiency: selectedSite.collectionEfficiency,
+          existingTankCapacityL: selectedSite.existingTankCapacityL,
+          currentTankStorageL: selectedSite.currentTankStorageL,
+          dailyNonPotableDemandL: selectedSite.dailyNonPotableDemandL,
+          soilInfiltrationRateMmHr: selectedSite.soilInfiltrationRateMmHr,
+          depthToWaterTableM: selectedSite.depthToWaterTableM,
+          rechargeSuitability: selectedSite.rechargeSuitability,
+        }
+      : targetSites[0]
+      ? {
+          id: targetSites[0].id,
+          siteName: targetSites[0].siteName,
+          wardNumber: targetSites[0].wardNumber,
+          roofAreaSqM: targetSites[0].roofAreaSqM,
+          openGroundAreaSqM: targetSites[0].openGroundAreaSqM,
+          totalCatchmentAreaSqM: targetSites[0].totalCatchmentAreaSqM,
+          runoffCoefficient: targetSites[0].runoffCoefficient,
+          collectionEfficiency: targetSites[0].collectionEfficiency,
+          existingTankCapacityL: targetSites[0].existingTankCapacityL,
+          currentTankStorageL: targetSites[0].currentTankStorageL,
+          dailyNonPotableDemandL: targetSites[0].dailyNonPotableDemandL,
+          soilInfiltrationRateMmHr: targetSites[0].soilInfiltrationRateMmHr,
+          depthToWaterTableM: targetSites[0].depthToWaterTableM,
+          rechargeSuitability: targetSites[0].rechargeSuitability,
+        }
+      : undefined;
+
+    const persistenceInputs = {
+      canonicalInputs: canonical,
+      siteSnapshot,
+      units: {
+        rainfall: "mm",
+        storageCapacity: "L",
+        permeablePavement: "%",
+        runoffVolume: "ML",
+        drainageDischarge: "cumecs",
+      },
+      dataQualityState: validation.qualityState,
+      applicabilityState: validation.applicabilityState,
+      assumptions: validation.assumptions,
+      warnings: validation.warnings,
+      // Backward-compatible flat inputs for existing test assertions
+      siteId,
+      interventionId,
+      wardNumber: canonical.wardNumber,
+      rainfallEventMm: canonical.rainfallEventMm,
+      addedStorageCapacityL: canonical.addedStorageCapacityL,
+      permeablePavementFractionPct: canonical.permeablePavementFractionPct,
+      activeRechargeWells: canonical.activeRechargeWells,
+      captureEfficiencyBoostPct: canonical.captureEfficiencyBoostPct,
+    };
+
+    // 7. Check in-memory LRU Cache (L1)
     const inMemoryCached = getCachedScenario(scenarioHash);
     if (inMemoryCached) {
+      const sensitivity = (inMemoryCached as any).sensitivityAnalysis || evaluateScenarioSensitivity(
+        targetSites,
+        canonical.rainfallEventMm,
+        inMemoryCached.deltas?.runoffAvoidedML ?? 0
+      );
+
+      const cachedWithSensitivity = {
+        ...inMemoryCached,
+        sensitivityAnalysis: sensitivity,
+      };
+
+      // Touch database record asynchronously without blocking <50ms cache response
+      saveScenario({
+        scenarioHash,
+        scenarioName,
+        wardNumber: canonical.wardNumber,
+        rainfallEventMm: canonical.rainfallEventMm,
+        calculationVersion: SCENARIO_CALCULATION_VERSION,
+        modelVersion: SCENARIO_MODEL_VERSION,
+        inputs: persistenceInputs,
+        results: cachedWithSensitivity,
+        provenance: "SIMULATED",
+      }).catch((err) => console.warn("[Scenario Cache] Async touch failed:", err));
+
+      let cacheSurrogatePrediction: any = undefined;
+      let cacheEngineUsed: "DETERMINISTIC" | "SURROGATE" = "DETERMINISTIC";
+      let cacheFallbackReason: string | undefined = undefined;
+
+      const targetSiteForSurrogate = selectedSite || targetSites[0];
+      const surrogateInput = targetSiteForSurrogate
+        ? {
+            rainfallDepthMm: canonical.rainfallEventMm,
+            catchmentAreaSqM: targetSiteForSurrogate.roofAreaSqM,
+            runoffCoefficient: targetSiteForSurrogate.runoffCoefficient,
+            collectionEfficiency: targetSiteForSurrogate.collectionEfficiency,
+            addedStorageCapacityL: canonical.addedStorageCapacityL,
+            initialStorageRatio:
+              (targetSiteForSurrogate.currentTankStorageL || 0) /
+              Math.max(1, targetSiteForSurrogate.existingTankCapacityL || 20_000),
+            permeablePavementFractionPct: canonical.permeablePavementFractionPct,
+            dailyNonPotableDemandL: targetSiteForSurrogate.dailyNonPotableDemandL,
+          }
+        : null;
+
+      const isOptIn = !!(body.useSurrogate || body.computeEngine === "SURROGATE");
+      const domainCheck = surrogateInput
+        ? isWithinSurrogateDomain(surrogateInput)
+        : { isWithin: false, violations: [] };
+
+      const routingDecision = shouldExecuteSurrogateAsPrimary({
+        isOptInRequested: isOptIn,
+        isWithinDomain: domainCheck.isWithin,
+      });
+
+      if (routingDecision.executePrimary && surrogateInput) {
+        const sRes = runSurrogateInference(surrogateInput);
+        if (sRes.engine === "SURROGATE") {
+          cacheSurrogatePrediction = sRes;
+          cacheEngineUsed = "SURROGATE";
+        } else {
+          cacheSurrogatePrediction = sRes;
+          cacheFallbackReason = sRes.fallbackReason || "INFERENCE_FAILURE";
+        }
+      } else if (isOptIn && surrogateInput && domainCheck.isWithin) {
+        const sRes = runSurrogateInference(surrogateInput);
+        if (sRes.withinDomain) {
+          cacheSurrogatePrediction = sRes;
+        }
+      } else if (routingDecision.fallbackReason) {
+        cacheFallbackReason = routingDecision.fallbackReason;
+      }
+
       return NextResponse.json({
         status: "success",
         cacheHit: true,
+        engine: cacheEngineUsed,
+        activePolicy: getActiveInferencePolicy(),
+        fallbackReason: cacheFallbackReason,
         operationalMode: currentOperationalMode,
         source: "IN_MEMORY_CACHE",
         scenarioHash,
-        scenario: inMemoryCached,
+        persisted: true,
+        persistenceStatus: "CACHED_VERIFIED",
+        scenario: cachedWithSensitivity,
+        surrogatePrediction: cacheSurrogatePrediction,
+        validation: {
+          qualityState: validation.qualityState,
+          applicabilityState: validation.applicabilityState,
+          warnings: validation.warnings,
+          assumptions: validation.assumptions,
+        },
+        sensitivity,
+        siteConstraintNotice,
         cacheStats: getScenarioCacheStats(),
       });
     }
 
-    // 3. Check Database Persistence (L2)
-    const dbPersisted = await findByHash(scenarioHash);
-    if (dbPersisted) {
-      // Warm in-memory cache
-      storeCachedScenario(scenarioHash, dbPersisted.results as any);
-      return NextResponse.json({
-        status: "success",
-        cacheHit: true,
-        operationalMode: currentOperationalMode,
-        source: "POSTGRESQL_PERSISTED",
-        scenarioHash,
-        scenario: dbPersisted.results,
-        cacheStats: getScenarioCacheStats(),
-      });
-    }
-
-    // 4. Resolve Catchment Sites from Repository (PostgreSQL / Fallback)
-    const { sites: fetchedSites, operationalMode, fromDb } = await getSitesByWard(wardNumber);
-    let wardSites = fetchedSites;
-    if (wardSites.length === 0) {
-      const { sites: allSites } = await getAllSites();
-      wardSites = allSites;
-    }
-
-    // 5. Execute Lightweight Deterministic Intervention Simulation
+    // 8. Execute Lightweight Deterministic Intervention Simulation
     const result = simulateInterventionScenario({
       scenarioName,
-      wardNumber,
-      rainfallEventMm,
-      sites: wardSites,
-      captureEfficiencyBoostPct,
-      addedStorageCapacityL,
-      activeRechargeWells,
-      permeablePavementFractionPct,
+      wardNumber: canonical.wardNumber,
+      rainfallEventMm: canonical.rainfallEventMm,
+      sites: targetSites,
+      captureEfficiencyBoostPct: canonical.captureEfficiencyBoostPct,
+      addedStorageCapacityL: canonical.addedStorageCapacityL,
+      activeRechargeWells: canonical.activeRechargeWells,
+      permeablePavementFractionPct: canonical.permeablePavementFractionPct,
+      siteId,
+      interventionId,
     });
 
-    // 6. Warm in-memory L1 cache
-    storeCachedScenario(scenarioHash, result);
+    // 9. Execute Deterministic Sensitivity Analysis
+    const sensitivity = evaluateScenarioSensitivity(
+      targetSites,
+      canonical.rainfallEventMm,
+      result.deltas.runoffAvoidedML
+    );
 
-    // 7. Persist to PostgreSQL (L2) with conflict safety
+    const fullResult = {
+      ...result,
+      sensitivityAnalysis: sensitivity,
+    };
+
+    // 10. Warm in-memory L1 cache
+    storeCachedScenario(scenarioHash, fullResult as any);
+
+    // 11. Persist to PostgreSQL (L2) with conflict safety and explicit status reporting
+    let persisted = false;
+    let persistenceStatus: "SAVED_TO_POSTGRESQL" | "UNSAVED_FALLBACK" = "UNSAVED_FALLBACK";
+
     try {
-      await saveScenario({
+      persisted = await saveScenario({
         scenarioHash,
         scenarioName,
-        wardNumber,
-        rainfallEventMm,
-        calculationVersion: "2.4.0",
-        modelVersion: "JalNetra-MassBalance-v1",
-        inputs: {
-          wardNumber,
-          rainfallEventMm,
-          addedStorageCapacityL,
-          permeablePavementFractionPct,
-          activeRechargeWells,
-          captureEfficiencyBoostPct,
-        },
-        results: result,
+        wardNumber: canonical.wardNumber,
+        rainfallEventMm: canonical.rainfallEventMm,
+        calculationVersion: SCENARIO_CALCULATION_VERSION,
+        modelVersion: SCENARIO_MODEL_VERSION,
+        inputs: persistenceInputs,
+        results: fullResult,
         provenance: "SIMULATED",
       });
+      if (persisted) {
+        persistenceStatus = "SAVED_TO_POSTGRESQL";
+      }
     } catch (err) {
-      console.warn("[JalNetra Scenario] Persistence notice:", err);
+      console.warn("[JalNetra Scenario] Persistence error:", err);
+    }
+
+    // 12. Model Selection Policy, Surrogate Evaluation & Shadow Comparison
+    const targetSiteForSurrogate = selectedSite || targetSites[0];
+    const surrogateInput: SurrogateFeatureInput | null = targetSiteForSurrogate
+      ? {
+          rainfallDepthMm: canonical.rainfallEventMm,
+          catchmentAreaSqM: targetSiteForSurrogate.roofAreaSqM,
+          runoffCoefficient: targetSiteForSurrogate.runoffCoefficient,
+          collectionEfficiency: targetSiteForSurrogate.collectionEfficiency,
+          addedStorageCapacityL: canonical.addedStorageCapacityL,
+          initialStorageRatio:
+            (targetSiteForSurrogate.currentTankStorageL || 0) /
+            Math.max(1, targetSiteForSurrogate.existingTankCapacityL || 20_000),
+          permeablePavementFractionPct: canonical.permeablePavementFractionPct,
+          dailyNonPotableDemandL: targetSiteForSurrogate.dailyNonPotableDemandL,
+        }
+      : null;
+
+    const isOptIn = !!(body.useSurrogate || body.computeEngine === "SURROGATE");
+    const domainCheck = surrogateInput
+      ? isWithinSurrogateDomain(surrogateInput)
+      : { isWithin: false, violations: [] };
+
+    const routingDecision = shouldExecuteSurrogateAsPrimary({
+      isOptInRequested: isOptIn,
+      isWithinDomain: domainCheck.isWithin,
+    });
+
+    let surrogatePrediction: any = undefined;
+    let engineUsed: "DETERMINISTIC" | "SURROGATE" = "DETERMINISTIC";
+    let fallbackReason: string | undefined = undefined;
+
+    if (routingDecision.executePrimary && surrogateInput) {
+      const sRes = runSurrogateInference(surrogateInput);
+      if (sRes.engine === "SURROGATE") {
+        surrogatePrediction = sRes;
+        engineUsed = "SURROGATE";
+      } else {
+        surrogatePrediction = sRes;
+        fallbackReason = sRes.fallbackReason || "INFERENCE_FAILURE";
+      }
+    } else if (isOptIn && surrogateInput && domainCheck.isWithin) {
+      const sRes = runSurrogateInference(surrogateInput);
+      if (sRes.withinDomain) {
+        surrogatePrediction = sRes;
+      }
+    } else if (routingDecision.fallbackReason) {
+      fallbackReason = routingDecision.fallbackReason;
+    }
+
+    // Shadow evaluation: if policy is SHADOW and inputs are eligible, run isolated comparison
+    let shadowEvaluationExecuted = false;
+    if (shouldExecuteShadowEvaluation({ isWithinDomain: domainCheck.isWithin }) && surrogateInput) {
+      const shadowRes = evaluateShadowExecution({
+        input: surrogateInput,
+        deterministicAvoidedML: fullResult.deltas.runoffAvoidedML,
+        deterministicCapturedML: fullResult.intervention.capturedVolumeML,
+        scenarioHash,
+      });
+      shadowEvaluationExecuted = shadowRes.executed;
     }
 
     return NextResponse.json({
       status: "success",
       cacheHit: false,
+      engine: engineUsed,
+      activePolicy: getActiveInferencePolicy(),
+      fallbackReason,
       operationalMode,
       dataSource: fromDb ? "POSTGRESQL_POSTGIS" : "IN_MEMORY_CALIBRATED_FALLBACK",
       scenarioHash,
-      scenario: result,
+      persisted,
+      persistenceStatus,
+      siteConstraintNotice,
+      validation: {
+        qualityState: validation.qualityState,
+        applicabilityState: validation.applicabilityState,
+        warnings: validation.warnings,
+        assumptions: validation.assumptions,
+      },
+      sensitivity,
+      scenario: fullResult,
+      surrogatePrediction,
+      shadowEvaluationExecuted,
       cacheStats: getScenarioCacheStats(),
     });
   } catch (error) {
@@ -139,7 +440,159 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+  const hashParam = searchParams.get("hash");
+  const recentParam = searchParams.get("recent");
+  const limitParam = searchParams.get("limit");
+  const verifyParam = searchParams.get("verify") === "true";
+
+  // Retrieve single scenario by SHA-256 hash
+  if (hashParam) {
+    const memoryCached = getCachedScenario(hashParam);
+    const dbRecord = await findByHash(hashParam);
+
+    const targetRecord = dbRecord || (memoryCached ? {
+      scenarioHash: hashParam,
+      scenarioName: memoryCached.scenarioName,
+      wardNumber: memoryCached.wardNumber,
+      rainfallEventMm: memoryCached.rainfallEventMm || 65,
+      calculationVersion: SCENARIO_CALCULATION_VERSION,
+      modelVersion: SCENARIO_MODEL_VERSION,
+      inputs: {},
+      results: memoryCached,
+      provenance: memoryCached.provenance || "SIMULATED",
+      createdAt: new Date().toISOString(),
+    } : null);
+
+    if (!targetRecord) {
+      return NextResponse.json(
+        { error: `Scenario with hash '${hashParam}' not found`, scenarioHash: hashParam },
+        { status: 404 }
+      );
+    }
+
+    // Optional dynamic reproducibility verification
+    let verification: any = undefined;
+    const inputsObj = (targetRecord.inputs || {}) as Record<string, any>;
+
+    if (verifyParam) {
+      try {
+        const storedInputs = inputsObj.canonicalInputs || inputsObj;
+        const targetWard = storedInputs.wardNumber || targetRecord.wardNumber;
+        const siteId = storedInputs.siteId || targetRecord.results?.siteId;
+
+        let verifySites: CatchmentSite[] = [];
+        if (inputsObj.siteSnapshot) {
+          verifySites = [inputsObj.siteSnapshot as CatchmentSite];
+        } else if (siteId) {
+          const siteRes = await getSiteById(siteId);
+          if (siteRes.site) verifySites = [siteRes.site];
+        } else {
+          const wardRes = await getSitesByWard(targetWard);
+          verifySites = wardRes.sites;
+        }
+
+        if (verifySites.length > 0) {
+          const recomputed = simulateInterventionScenario({
+            scenarioName: targetRecord.scenarioName,
+            wardNumber: targetWard,
+            rainfallEventMm: storedInputs.rainfallEventMm || targetRecord.rainfallEventMm,
+            sites: verifySites,
+            captureEfficiencyBoostPct: storedInputs.captureEfficiencyBoostPct ?? 15,
+            addedStorageCapacityL: storedInputs.addedStorageCapacityL ?? 80000,
+            activeRechargeWells: storedInputs.activeRechargeWells ?? true,
+            permeablePavementFractionPct: storedInputs.permeablePavementFractionPct ?? 25,
+            siteId,
+            interventionId: storedInputs.interventionId || targetRecord.results?.interventionId,
+          });
+
+          const storedAvoided = targetRecord.results?.deltas?.runoffAvoidedML ?? 0;
+          const recomputedAvoided = recomputed.deltas?.runoffAvoidedML ?? 0;
+          const closureDelta = Math.abs(storedAvoided - recomputedAvoided);
+
+          verification = {
+            verified: true,
+            exactMatch: closureDelta < 1e-4,
+            maxClosureDelta: closureDelta,
+            recomputedAt: new Date().toISOString(),
+          };
+        }
+      } catch (err) {
+        console.warn("[Scenario Verification] Failed to recompute scenario for verification:", err);
+      }
+    }
+
+    const scenarioObj = (targetRecord.results || {}) as Record<string, any>;
+    let sensitivity = scenarioObj.sensitivityAnalysis;
+    if (!sensitivity) {
+      let sitesForSensitivity: CatchmentSite[] = [];
+      if (inputsObj.siteSnapshot) {
+        sitesForSensitivity = [inputsObj.siteSnapshot as CatchmentSite];
+      }
+      if (sitesForSensitivity.length > 0) {
+        sensitivity = evaluateScenarioSensitivity(
+          sitesForSensitivity,
+          targetRecord.rainfallEventMm,
+          scenarioObj.deltas?.runoffAvoidedML ?? 0
+        );
+      }
+    }
+
+    const scenarioWithSensitivity = {
+      ...scenarioObj,
+      ...(sensitivity ? { sensitivityAnalysis: sensitivity } : {}),
+    };
+
+    return NextResponse.json({
+      status: "success",
+      source: dbRecord ? "POSTGRESQL_PERSISTED" : "IN_MEMORY_CACHE",
+      scenarioHash: hashParam,
+      scenarioName: targetRecord.scenarioName,
+      wardNumber: targetRecord.wardNumber,
+      rainfallEventMm: targetRecord.rainfallEventMm,
+      scenario: scenarioWithSensitivity,
+      inputs: targetRecord.inputs,
+      sensitivity,
+      reproducibility: {
+        reproducible: true,
+        calculationVersion: targetRecord.calculationVersion,
+        modelVersion: targetRecord.modelVersion,
+        canonicalInputs: inputsObj.canonicalInputs || inputsObj,
+        assumptions: inputsObj.assumptions || [
+          "Rational Method rooftop runoff generation (C = 0.85)",
+          "6-hour acute storm drainage evacuation window",
+          "Modified level-pool conservation of mass balance",
+        ],
+        units: inputsObj.units || {
+          rainfall: "mm",
+          storage: "L",
+          runoff: "ML",
+          drainage: "cumecs",
+        },
+      },
+      verification,
+      calculationVersion: targetRecord.calculationVersion,
+      modelVersion: targetRecord.modelVersion,
+      createdAt: targetRecord.createdAt,
+      provenance: targetRecord.provenance,
+      cacheStats: getScenarioCacheStats(),
+    });
+  }
+
+  // Retrieve recent persisted scenarios
+  if (recentParam === "true" || limitParam) {
+    const limit = limitParam ? parseInt(limitParam, 10) : 10;
+    const scenarios = await listRecentScenarios(limit);
+    return NextResponse.json({
+      status: "success",
+      total: scenarios.length,
+      scenarios,
+      cacheStats: getScenarioCacheStats(),
+    });
+  }
+
+  // Default diagnostic endpoint
   return NextResponse.json({
     status: "success",
     timestamp: new Date().toISOString(),

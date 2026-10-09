@@ -1,0 +1,46 @@
+{
+  "datasetVersion": "1.0.0",
+  "datasetChecksumSha256": "0ed9a31cf5d5cc83625d58c73c7ca1aa4a685cae738a01a4beecbb1a5b1abb81",
+  "sourceModelVersion": "2.1.0",
+  "featureSchemaVersion": "1.0.0",
+  "totalRecords": 2400,
+  "trainRecords": 1680,
+  "evalRecords": 720,
+  "rejectedRecords": 0,
+  "generationDurationMs": 20,
+  "createdAt": "2026-10-09T11:10:20.719Z",
+  "operatingDomain": {
+    "rainfallDepthMm": [
+      1,
+      250
+    ],
+    "catchmentAreaSqM": [
+      500,
+      150000
+    ],
+    "runoffCoefficient": [
+      0.35,
+      0.95
+    ],
+    "collectionEfficiency": [
+      0.6,
+      0.95
+    ],
+    "addedStorageCapacityL": [
+      0,
+      500000
+    ],
+    "initialStorageRatio": [
+      0,
+      1
+    ],
+    "permeablePavementFractionPct": [
+      0,
+      60
+    ],
+    "dailyNonPotableDemandL": [
+      1000,
+      200000
+    ]
+  }
+}

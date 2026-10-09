@@ -39,6 +39,15 @@ export async function GET(request: NextRequest) {
     timestamp: new Date().toISOString(),
     operationalMode,
     dataSource: fromDb ? "POSTGRESQL_POSTGIS" : "IN_MEMORY_CALIBRATED_FALLBACK",
+    dataQuality: "VALID",
+    calculationVersion: "2.1.0",
+    modelVersion: "1.4.0",
+    metricCategory: "MODELED",
+    assumptions: [
+      "Darcy porous media flow through shallow vadose zone",
+      "0.60 structural safety clearance factor on theoretical infiltration capacity",
+      "Vadose clearance < 1.0m MSL strictly throttles infiltration to 0 L to prevent surface waterlogging",
+    ],
     totalSitesAssessed: sites.length,
     basinRechargeOverview: {
       highSuitabilitySites: highSuitabilityCount,

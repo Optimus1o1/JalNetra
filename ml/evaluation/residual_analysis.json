@@ -1,0 +1,19 @@
+{
+  "sampleCount": 720,
+  "avoidedRunoffResidualsML": {
+    "mean": 2.5e-05,
+    "std": 0.008689,
+    "p50_median": 0.001969,
+    "p90": 0.009475,
+    "p99": 0.037311,
+    "maxAbsResidual": 0.087193
+  },
+  "capturedVolumeResidualsML": {
+    "mean": 0.000151,
+    "std": 0.00785,
+    "p50_median": 0.001254,
+    "p90": 0.007111,
+    "p99": 0.036312,
+    "maxAbsResidual": 0.086525
+  }
+}

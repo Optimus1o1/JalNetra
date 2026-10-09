@@ -235,6 +235,9 @@ export interface InterventionScenarioComparison {
   scenarioId?: string;
   scenarioName: string;
   wardNumber: number;
+  siteId?: string;
+  siteName?: string;
+  interventionId?: string;
   rainfallEventMm?: number;
   baseline: InterventionBaselineMetrics;
   intervention: InterventionMetrics;

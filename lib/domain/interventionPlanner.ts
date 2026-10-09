@@ -13,6 +13,9 @@ export interface PlannerSimulationRequest {
   addedStorageCapacityL: number; // e.g. +50,000L new cistern capacity
   activeRechargeWells: boolean;
   permeablePavementFractionPct: number; // e.g. 25% plaza retrofitted
+  siteId?: string;
+  interventionId?: string;
+  interventionType?: string;
 }
 
 /**
@@ -30,6 +33,8 @@ export function simulateInterventionScenario(
     addedStorageCapacityL,
     activeRechargeWells,
     permeablePavementFractionPct,
+    siteId,
+    interventionId,
   } = request;
 
   // Aggregate ward catchment parameters
@@ -127,11 +132,19 @@ export function simulateInterventionScenario(
 
   // Economic avoided loss: ₹ 2.4 Lakhs per Million Litres of avoided flood runoff + treated water displacement
   const avoidedLossCroresINR = Number(((runoffAvoidedML * 2.4 * 100_000) / 10_000_000).toFixed(2));
+  const matchedSite = siteId ? sites.find((s) => s.id === siteId) : undefined;
 
   return {
     scenarioId: `scen-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-    scenarioName: request.scenarioName || `Ward ${wardNumber} Circular Water Strategy`,
+    scenarioName:
+      request.scenarioName ||
+      (matchedSite
+        ? `${matchedSite.siteName} Circular Water Strategy`
+        : `Ward ${wardNumber} Circular Water Strategy`),
     wardNumber,
+    siteId,
+    siteName: matchedSite?.siteName,
+    interventionId,
     rainfallEventMm,
     baseline: {
       totalRainfallVolumeML: totalGrossPrecipML,

@@ -24,6 +24,13 @@ export async function GET(request: NextRequest) {
     timestamp: new Date().toISOString(),
     operationalMode: result.operationalMode,
     dataSource: result.fromDb ? "POSTGRESQL_POSTGIS" : "IN_MEMORY_CALIBRATED_FALLBACK",
+    dataQuality: "ESTIMATED",
+    calculationVersion: "2.1.0",
+    metricCategory: "ASSUMED",
+    assumptions: [
+      "Building demand typologies derived from CPHEEO institutional benchmarks",
+      "Non-potable allocation: toilet flushing (45-50%), landscape (10-25%), cooling (10-30%)",
+    ],
     filter: { ward: wardParam, siteId: siteIdParam },
     totalSitesEvaluated: result.totalSitesEvaluated,
     basinSummary: result.basinSummary,

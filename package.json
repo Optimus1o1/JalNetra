@@ -12,7 +12,12 @@
     "test:e2e": "node tests/e2e_twin_tests.mjs",
     "test:hardening": "node tests/hardening_phase12_tests.mjs",
     "test:database": "node tests/database_phase13_tests.mjs",
-    "test:all": "node tests/rainwater_scientific_tests.mjs && node tests/backend_service_tests.mjs && node tests/hardening_phase12_tests.mjs && node tests/database_phase13_tests.mjs && node tests/e2e_twin_tests.mjs"
+    "test:phase14": "node tests/domain_persistence_phase14_tests.mjs",
+    "test:phase15": "node tests/flagship_decision_workflow_phase15_tests.mjs",
+    "test:phase16": "node tests/scientific_trust_phase16_tests.mjs",
+    "test:phase17": "node tests/surrogate_model_phase17_tests.mjs",
+    "test:phase18": "node tests/surrogate_rollout_phase18_tests.mjs",
+    "test:all": "node tests/rainwater_scientific_tests.mjs && node tests/backend_service_tests.mjs && node tests/hardening_phase12_tests.mjs && node tests/database_phase13_tests.mjs && node tests/domain_persistence_phase14_tests.mjs && node tests/flagship_decision_workflow_phase15_tests.mjs && node tests/scientific_trust_phase16_tests.mjs && node tests/surrogate_model_phase17_tests.mjs && node tests/surrogate_rollout_phase18_tests.mjs && node tests/e2e_twin_tests.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.5.0",
