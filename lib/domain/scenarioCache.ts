@@ -184,9 +184,10 @@ export function generateScenarioHash(
   return computeCanonicalScenarioHash(canonical);
 }
 
-interface CacheEntry {
+export interface CacheEntry {
   hash: string;
   result: InterventionScenarioComparison;
+  inputs?: any;
   createdAt: number;
   calculationVersion: string;
   modelVersion: string;
@@ -205,13 +206,21 @@ export function getCachedScenario(hash: string): InterventionScenarioComparison 
 }
 
 /**
+ * Retrieves a cached scenario full entry including stored inputs if present.
+ */
+export function getCachedScenarioEntry(hash: string): CacheEntry | null {
+  return scenarioCache.get(hash) || null;
+}
+
+/**
  * Stores a scenario result into the bounded scenario cache.
  */
 export function storeCachedScenario(
   hash: string,
   result: InterventionScenarioComparison,
   calculationVersion: string = SCENARIO_CALCULATION_VERSION,
-  modelVersion: string = SCENARIO_MODEL_VERSION
+  modelVersion: string = SCENARIO_MODEL_VERSION,
+  inputs?: any
 ): void {
   if (scenarioCache.size >= MAX_CACHE_SIZE) {
     // Evict oldest entry (FIFO)
@@ -223,6 +232,7 @@ export function storeCachedScenario(
   scenarioCache.set(hash, {
     hash,
     result,
+    inputs,
     createdAt: Date.now(),
     calculationVersion,
     modelVersion,
@@ -244,6 +254,38 @@ export function getScenarioCacheStats(): {
     calculationVersion: SCENARIO_CALCULATION_VERSION,
     modelVersion: SCENARIO_MODEL_VERSION,
   };
+}
+
+/**
+ * Returns recent in-memory cached scenarios sorted reverse chronologically.
+ * Provides resilient operational fallback when PostgreSQL is unreachable.
+ */
+export function getRecentCachedScenarios(limit = 10): Array<{
+  scenarioHash: string;
+  scenarioName: string;
+  wardNumber: number;
+  rainfallEventMm: number;
+  calculationVersion: string;
+  modelVersion: string;
+  inputs: Record<string, any>;
+  results: Record<string, any>;
+  provenance: string;
+  createdAt: string;
+}> {
+  const entries = Array.from(scenarioCache.values());
+  entries.sort((a, b) => b.createdAt - a.createdAt);
+  return entries.slice(0, limit).map((e) => ({
+    scenarioHash: e.hash,
+    scenarioName: e.result.scenarioName,
+    wardNumber: e.result.wardNumber,
+    rainfallEventMm: e.result.rainfallEventMm || 65,
+    calculationVersion: e.calculationVersion,
+    modelVersion: e.modelVersion,
+    inputs: e.inputs || {},
+    results: e.result,
+    provenance: (e.result as any).provenance || "SIMULATED",
+    createdAt: new Date(e.createdAt).toISOString(),
+  }));
 }
 
 /**

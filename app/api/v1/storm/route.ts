@@ -83,11 +83,12 @@ export async function GET(request: NextRequest) {
       recommendedPreStormDrawdownML: Number((totalRecommendedDrawdownL / 1_000_000).toFixed(3)),
     },
     operationalProtocol: [
-      "1. Activate pre-emptive non-potable tank discharge into approved urban recharge shafts to free storage headroom.",
-      "2. Verify rooftop first-flush bypass filters are cleared of leaves and silt.",
-      "3. Lock low-elevation tidal sluices at Hooghly outfalls if river stage exceeds +5.20m MSL.",
-      "4. Divert overflow channels to municipal retention basins before street ponding thresholds (15 cm).",
+      "[Advisory Protocol 1] Issue pre-emptive advisory for non-potable tank discharge into approved urban recharge shafts to free storage headroom.",
+      "[Advisory Protocol 2] Municipal maintenance crews check and clear rooftop first-flush bypass filters of leaves and silt.",
+      "[Advisory Protocol 3] S&D Department alert: Manual closure advisory for low-elevation Hooghly tidal outfall gates if river stage exceeds +5.20m MSL.",
+      "[Advisory Protocol 4] Drainage pumping station readiness advisory: Divert overflow channels to municipal retention basins before street ponding thresholds (15 cm).",
     ],
+    authorityNotice: "ADVISORY DECISION SUPPORT ONLY: JALNETRA provides simulation-backed operational advisories. Physical actuation of municipal sluice gates, pumps, and valves remains under the sole manual authorization and operating authority of the Kolkata Municipal Corporation (KMC) Sewerage & Drainage Department.",
     sites: siteActions,
     provenance: "SIMULATED",
   });

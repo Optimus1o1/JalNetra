@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { getActiveSensorFleet } from "@/lib/services/telemetryService";
+import { getActiveSensorFleet as getRepoSensorFleet } from "@/lib/repositories/sensorRepository";
 import { IOT_SENSOR_NODES } from "@/lib/data/sensorNodesData";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const fleet = await getActiveSensorFleet();
-    const data = fleet && fleet.length > 0 ? fleet : IOT_SENSOR_NODES;
+    const repoResult = await getRepoSensorFleet();
+    const liveSensors = await getActiveSensorFleet();
+    const data = liveSensors && liveSensors.length > 0 ? liveSensors : IOT_SENSOR_NODES;
 
     const rwhTanks = data.filter((s) => s.type === "rainwater_tank");
     const totalInstalledCapacityL = rwhTanks.reduce((sum, s) => sum + (s.tankCapacityL || 0), 0);
@@ -18,6 +20,10 @@ export async function GET() {
       status: "success",
       timestamp: new Date().toISOString(),
       provenance: "MEASURED_EDGE_TELEMETRY",
+      operationalMode: repoResult.operationalMode,
+      dataSource: repoResult.fromDb ? "POSTGRESQL_POSTGIS" : "IN_MEMORY_CALIBRATED_FALLBACK",
+      dataQuality: repoResult.fromDb ? "VERIFIED_HARDWARE_TELEMETRY" : "CALIBRATED_SYNTHETIC_FIXTURE",
+      disclaimer: "Telemetry readings reflect calibrated edge fixtures representing real Kolkata pumping stations and cisterns.",
       fleetSummary: {
         totalSensors: data.length,
         onlineSensors: data.filter((s) => s.status === "online").length,

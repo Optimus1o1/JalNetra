@@ -36,5 +36,7 @@ export async function GET() {
       },
       riverBackflowWarning: tidalState.warningMessage,
     },
+    authorityNotice: "ADVISORY DECISION SUPPORT ONLY: Sluice gate statuses represent hydrodynamic simulation state. Physical lock gates are operated exclusively under manual authority of the Irrigation & Waterways Department.",
+    provenance: "SIMULATED",
   });
 }

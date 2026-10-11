@@ -86,6 +86,13 @@ export function getPrismaClient(): PrismaClient | null {
 
 export function getPgPool(): pg.Pool | null {
   if (!process.env.DATABASE_URL) return null;
+  if (
+    global.dbHealthCache &&
+    global.dbHealthCache.expiresAt > Date.now() &&
+    global.dbHealthCache.status.operationalMode === "FALLBACK_MODE"
+  ) {
+    return null;
+  }
   if (!global.pgPoolGlobal) {
     global.pgPoolGlobal = createPool() || undefined;
   }
@@ -111,7 +118,7 @@ export async function checkDatabaseHealth(forceCheck = false): Promise<DatabaseH
       error: "DATABASE_URL not configured",
       checkedAt: new Date().toISOString(),
     };
-    global.dbHealthCache = { status: offlineStatus, expiresAt: now + 10000 };
+    global.dbHealthCache = { status: offlineStatus, expiresAt: now + 30000 };
     return offlineStatus;
   }
 
@@ -125,7 +132,7 @@ export async function checkDatabaseHealth(forceCheck = false): Promise<DatabaseH
       error: "Prisma client could not connect to PostgreSQL",
       checkedAt: new Date().toISOString(),
     };
-    global.dbHealthCache = { status: degradedStatus, expiresAt: now + 5000 };
+    global.dbHealthCache = { status: degradedStatus, expiresAt: now + 30000 };
     return degradedStatus;
   }
 
@@ -157,7 +164,7 @@ export async function checkDatabaseHealth(forceCheck = false): Promise<DatabaseH
       error: errMsg,
       checkedAt: new Date().toISOString(),
     };
-    global.dbHealthCache = { status: failedStatus, expiresAt: now + 5000 };
+    global.dbHealthCache = { status: failedStatus, expiresAt: now + 30000 };
     return failedStatus;
   }
 }

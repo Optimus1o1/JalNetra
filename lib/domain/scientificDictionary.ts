@@ -144,6 +144,21 @@ export const METRIC_DICTIONARY: Record<string, MetricDefinition> = {
     ],
     governingPrinciple: "Darcy Porous Media Hydrogeology",
   },
+  avoidedLossCroresINR: {
+    key: "avoidedLossCroresINR",
+    name: "Avoided Flood Damage & Treated Water Economic Receipt",
+    description: "Estimated economic damage avoidance and non-potable treated water substitution value derived from mitigated flood volume in Crores INR.",
+    canonicalUnit: "INR",
+    category: "ASSUMED",
+    calculationSource: "KMC Municipal Loss Benchmark Differential",
+    formula: "Avoided Loss (Crores) = (Avoided Runoff ML * 2.4 Lakhs) / 100 Lakhs",
+    assumptions: [
+      "Benchmark assumption of ₹ 2.4 Lakhs direct loss avoidance per Million Litres mitigated flood runoff",
+      "Combines commercial interruption prevention and treated tanker water displacement savings",
+      "Empirical benchmark; does not replace post-disaster insurance loss surveys",
+    ],
+    governingPrinciple: "Empirical Disaster Mitigation Unit Valuation",
+  },
 };
 
 /**

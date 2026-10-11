@@ -41,5 +41,6 @@ export async function GET(request: NextRequest) {
     horizons,
     forecasts: MULTI_HORIZON_FORECASTS,
     guidance: "Forecasts are probabilistic (P10: 10th percentile low, P50: median, P90: 90th percentile severe scenario).",
+    provenance: "PREDICTED",
   });
 }

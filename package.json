@@ -7,6 +7,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
+    "test": "npm run test:all",
     "test:scientific": "node tests/rainwater_scientific_tests.mjs",
     "test:backend": "node tests/backend_service_tests.mjs",
     "test:e2e": "node tests/e2e_twin_tests.mjs",

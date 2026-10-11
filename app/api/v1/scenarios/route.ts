@@ -6,6 +6,8 @@ import { simulateInterventionScenario } from "@/lib/domain/interventionPlanner";
 import {
   generateScenarioHash,
   getCachedScenario,
+  getCachedScenarioEntry,
+  getRecentCachedScenarios,
   storeCachedScenario,
   getScenarioCacheStats,
   canonicalizeScenarioInputs,
@@ -322,14 +324,44 @@ export async function POST(request: NextRequest) {
     };
 
     // 10. Warm in-memory L1 cache
-    storeCachedScenario(scenarioHash, fullResult as any);
+    storeCachedScenario(
+      scenarioHash,
+      fullResult as any,
+      SCENARIO_CALCULATION_VERSION,
+      SCENARIO_MODEL_VERSION,
+      persistenceInputs
+    );
 
     // 11. Persist to PostgreSQL (L2) with conflict safety and explicit status reporting
     let persisted = false;
     let persistenceStatus: "SAVED_TO_POSTGRESQL" | "UNSAVED_FALLBACK" = "UNSAVED_FALLBACK";
 
-    try {
-      persisted = await saveScenario({
+    if (currentOperationalMode === "DATABASE_MODE") {
+      try {
+        persisted = await Promise.race([
+          saveScenario({
+            scenarioHash,
+            scenarioName,
+            wardNumber: canonical.wardNumber,
+            rainfallEventMm: canonical.rainfallEventMm,
+            calculationVersion: SCENARIO_CALCULATION_VERSION,
+            modelVersion: SCENARIO_MODEL_VERSION,
+            inputs: persistenceInputs,
+            results: fullResult,
+            provenance: "SIMULATED",
+          }),
+          new Promise<boolean>((_, reject) =>
+            setTimeout(() => reject(new Error("DB persistence timeout")), 50)
+          ),
+        ]);
+        if (persisted) {
+          persistenceStatus = "SAVED_TO_POSTGRESQL";
+        }
+      } catch (err) {
+        console.warn("[JalNetra Scenario] DB persistence timed out or failed:", err);
+      }
+    } else {
+      saveScenario({
         scenarioHash,
         scenarioName,
         wardNumber: canonical.wardNumber,
@@ -339,12 +371,7 @@ export async function POST(request: NextRequest) {
         inputs: persistenceInputs,
         results: fullResult,
         provenance: "SIMULATED",
-      });
-      if (persisted) {
-        persistenceStatus = "SAVED_TO_POSTGRESQL";
-      }
-    } catch (err) {
-      console.warn("[JalNetra Scenario] Persistence error:", err);
+      }).catch((err) => console.warn("[JalNetra Scenario] Background persistence notice:", err));
     }
 
     // 12. Model Selection Policy, Surrogate Evaluation & Shadow Comparison
@@ -449,20 +476,20 @@ export async function GET(request: NextRequest) {
 
   // Retrieve single scenario by SHA-256 hash
   if (hashParam) {
-    const memoryCached = getCachedScenario(hashParam);
+    const memoryCachedEntry = getCachedScenarioEntry(hashParam);
     const dbRecord = await findByHash(hashParam);
 
-    const targetRecord = dbRecord || (memoryCached ? {
+    const targetRecord = dbRecord || (memoryCachedEntry ? {
       scenarioHash: hashParam,
-      scenarioName: memoryCached.scenarioName,
-      wardNumber: memoryCached.wardNumber,
-      rainfallEventMm: memoryCached.rainfallEventMm || 65,
-      calculationVersion: SCENARIO_CALCULATION_VERSION,
-      modelVersion: SCENARIO_MODEL_VERSION,
-      inputs: {},
-      results: memoryCached,
-      provenance: memoryCached.provenance || "SIMULATED",
-      createdAt: new Date().toISOString(),
+      scenarioName: memoryCachedEntry.result.scenarioName,
+      wardNumber: memoryCachedEntry.result.wardNumber,
+      rainfallEventMm: memoryCachedEntry.result.rainfallEventMm || 65,
+      calculationVersion: memoryCachedEntry.calculationVersion || SCENARIO_CALCULATION_VERSION,
+      modelVersion: memoryCachedEntry.modelVersion || SCENARIO_MODEL_VERSION,
+      inputs: memoryCachedEntry.inputs || {},
+      results: memoryCachedEntry.result,
+      provenance: (memoryCachedEntry.result as any).provenance || "SIMULATED",
+      createdAt: new Date(memoryCachedEntry.createdAt).toISOString(),
     } : null);
 
     if (!targetRecord) {
@@ -583,7 +610,10 @@ export async function GET(request: NextRequest) {
   // Retrieve recent persisted scenarios
   if (recentParam === "true" || limitParam) {
     const limit = limitParam ? parseInt(limitParam, 10) : 10;
-    const scenarios = await listRecentScenarios(limit);
+    let scenarios = await listRecentScenarios(limit);
+    if (!scenarios || scenarios.length === 0) {
+      scenarios = getRecentCachedScenarios(limit);
+    }
     return NextResponse.json({
       status: "success",
       total: scenarios.length,
