@@ -132,5 +132,8 @@ npm run build
 | Issue | Cause | Recovery Procedure |
 |---|---|---|
 | Database mode shows `FALLBACK_MODE` | Remote network latency or missing `DATABASE_URL` | Application continues seamlessly using calibrated in-memory digital twin models. Verify network and `DATABASE_URL`. |
+| Database recovery verification | Database reconnects after network blip | Check `curl http://localhost:3000/api/v1/admin/seed`. When `operationalMode` reports `DATABASE_MODE` with `dataSource: POSTGRESQL_POSTGIS`, persistence to PostgreSQL is active. |
 | Port 3000 in use | Another process running on port 3000 | Run `npx kill-port 3000` or specify alternative port: `npm run dev -- -p 3001`. |
 | Surrogate fails to evaluate | Artifact modified or extreme parameters | Check `curl http://localhost:3000/api/v1/models/surrogate?telemetry=true` to inspect active policy and fallback reasons. |
+| Failed deployment on host / cloud | Cloud build failure or container suspension | Inspect `npm run build` logs. On Render, check dashboard URL or resume service if suspended. Restart container with `npm run start`. |
+| Rollback to previous known-good release | Unforeseen regression in production | Roll back commit: `git checkout 3b7de02` (or revert latest release commit) and redeploy: `npm run build && npm run start`. |
