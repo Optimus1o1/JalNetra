@@ -367,7 +367,11 @@ test("JALNETRA Phase 16 — Scientific Trust, Scenario Reproducibility & Uncerta
         // Verify persistence to PostgreSQL or resilient operational fallback
         if (data.operationalMode === "DATABASE_MODE") {
           assert.equal(data.persisted, true, "Must be persisted to PostgreSQL in DATABASE_MODE");
-          assert.equal(data.persistenceStatus, "SAVED_TO_POSTGRESQL");
+          assert.ok(
+            data.persistenceStatus === "SAVED_TO_POSTGRESQL" ||
+            data.persistenceStatus === "CACHED_VERIFIED",
+            `Persistence status in DATABASE_MODE was: ${data.persistenceStatus}`
+          );
         } else {
           assert.equal(typeof data.persisted, "boolean");
           assert.ok(

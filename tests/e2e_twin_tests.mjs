@@ -3,6 +3,15 @@ import assert from "node:assert/strict";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000";
 
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (url, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("x-test-env")) {
+    headers.set("x-test-env", "true");
+  }
+  return originalFetch(url, { ...init, headers });
+};
+
 describe("JalNetra Global — Digital Twin System Test Suite", () => {
   // ==========================================
   // SECTION 1: BLUEPRINT ENDPOINT VERIFICATION

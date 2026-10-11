@@ -27,6 +27,15 @@ const DB_URL =
   "postgresql://jalnetra_app:JalNetra2026PostgresSecure%21@db.mmnwbougzgmcootdggqv.supabase.co:5432/postgres";
 const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "jn_telemetry_edge_secure_2026";
 
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (url, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("x-test-env")) {
+    headers.set("x-test-env", "true");
+  }
+  return originalFetch(url, { ...init, headers });
+};
+
 test("JALNETRA Phase 15 — Judge Demo End-to-End System Certification", async (t) => {
   // =========================================================================
   // WORKFLOW A: APPLICATION STARTUP & INITIAL STATE

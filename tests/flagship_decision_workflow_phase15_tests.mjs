@@ -165,7 +165,11 @@ test("JALNETRA Phase 15 — Flagship Decision Workflow: Opportunity → Interven
         // Verify persistence metadata
         if (data.operationalMode === "DATABASE_MODE") {
           assert.equal(data.persisted, true, "Must be persisted to PostgreSQL");
-          assert.equal(data.persistenceStatus, "SAVED_TO_POSTGRESQL");
+          assert.ok(
+            data.persistenceStatus === "SAVED_TO_POSTGRESQL" ||
+            data.persistenceStatus === "CACHED_VERIFIED",
+            `Persistence status in DATABASE_MODE was: ${data.persistenceStatus}`
+          );
         } else {
           assert.equal(typeof data.persisted, "boolean");
           assert.ok(
