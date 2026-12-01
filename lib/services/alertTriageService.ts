@@ -28,10 +28,23 @@ export async function getActiveIncidents(severityFilter?: string): Promise<Alert
       const res = await pool.query(query, params);
 
       if (res.rows && res.rows.length > 0) {
-        return res.rows.map((a: any) => ({
+        return res.rows.map((a: {
+          id: string;
+          alert_code: string;
+          severity: string | null;
+          title: string;
+          description: string | null;
+          affected_infrastructure: string | string[] | null;
+          issued_at: string | Date | null;
+          confidence_score: number | string | null;
+          recommended_actions: string[] | null;
+          status: string | null;
+          acknowledged_by: string | null;
+          acknowledged_at: string | Date | null;
+        }) => ({
           id: a.id,
           alertCode: a.alert_code,
-          severity: a.severity.toLowerCase() as AlertIncident["severity"],
+          severity: (a.severity || "high").toLowerCase() as AlertIncident["severity"],
           title: a.title,
           category: "Flash Flood Imminent",
           hazardScore: 0.85,
@@ -70,92 +83,109 @@ export async function getActiveIncidents(severityFilter?: string): Promise<Alert
   return inMemoryIncidents;
 }
 
+export interface AcknowledgeIncidentResult {
+  success: boolean;
+  persisted: boolean;
+  dbUnavailable?: boolean;
+  updatedAlert: AlertIncident | null;
+  message: string;
+}
+
 export async function acknowledgeIncident(
   alertIdOrCode: string,
   operatorId: string = "CENTRAL_OPERATOR",
   actionTaken?: string
-): Promise<{ success: boolean; updatedAlert: AlertIncident | null; message: string }> {
-  let targetIndex = inMemoryIncidents.findIndex(
-    (a) => a.id === alertIdOrCode || a.alertCode === alertIdOrCode
-  );
-
-  if (targetIndex === -1) {
-    const cleanQuery = alertIdOrCode.toLowerCase().replace(/[^a-z0-9]/g, "");
-    targetIndex = inMemoryIncidents.findIndex((a) => {
-      const cleanId = a.id.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const cleanCode = a.alertCode.toLowerCase().replace(/[^a-z0-9]/g, "");
-      return (
-        cleanId.includes(cleanQuery) ||
-        cleanCode.includes(cleanQuery) ||
-        cleanQuery.includes(cleanCode) ||
-        (cleanQuery.includes("w066") && cleanCode.includes("w66")) ||
-        (cleanQuery.includes("w131") && cleanCode.includes("w131"))
-      );
-    });
+): Promise<AcknowledgeIncidentResult> {
+  const pool = getPgPool();
+  if (!pool) {
+    return {
+      success: false,
+      persisted: false,
+      dbUnavailable: true,
+      updatedAlert: null,
+      message: "PostgreSQL database is unavailable; incident acknowledgement requires durable database persistence.",
+    };
   }
 
-  const timestamp = new Date().toISOString();
-  let updatedAlert: AlertIncident | null = null;
+  try {
+    const res = await pool.query(
+      `UPDATE incident_alerts
+       SET status = 'ACKNOWLEDGED',
+           acknowledged_by = $1,
+           acknowledged_at = NOW()
+       WHERE id::text = $2 OR alert_code = $2
+       RETURNING id, alert_code, severity, title, description, trigger_mechanism,
+                 confidence_score, affected_infrastructure, recommended_actions,
+                 status, acknowledged_by, acknowledged_at, issued_at`,
+      [operatorId, alertIdOrCode]
+    );
 
-  if (targetIndex !== -1) {
-    inMemoryIncidents[targetIndex] = {
-      ...inMemoryIncidents[targetIndex],
-      status: "acknowledged",
-      acknowledgedBy: operatorId,
-      acknowledgedAt: timestamp,
-    };
-    updatedAlert = inMemoryIncidents[targetIndex];
-  } else {
-    // Dynamically register ad-hoc dispatched incident
-    const newAlert: AlertIncident = {
-      id: alertIdOrCode,
-      alertCode: alertIdOrCode,
-      severity: "critical",
-      title: `Tactical Incident Response: ${alertIdOrCode}`,
+    if (!res.rows || res.rows.length === 0) {
+      return {
+        success: false,
+        persisted: false,
+        updatedAlert: null,
+        message: `Incident alert '${alertIdOrCode}' was not found in PostgreSQL.`,
+      };
+    }
+
+    const row = res.rows[0];
+    const updatedAlert: AlertIncident = {
+      id: row.id,
+      alertCode: row.alert_code,
+      severity: String(row.severity || "info").toLowerCase() as AlertIncident["severity"],
+      title: row.title,
       category: "Flash Flood Imminent",
-      hazardScore: 0.88,
-      exposureScore: 0.82,
-      vulnerabilityScore: 0.85,
-      compositeRisk: 0.89,
-      primaryCause: actionTaken || "Emergency dispatch order executed by central command.",
+      hazardScore: 0.85,
+      exposureScore: 0.8,
+      vulnerabilityScore: 0.82,
+      compositeRisk: 0.85,
+      primaryCause: row.description || row.title,
       wardNumber: 66,
       wardName: "Topsia / Tiljala Wetlands",
       cellId: "cell-w066",
-      affectedInfrastructure: ["Basin Drainage Link Corridor"],
-      issuedAt: timestamp,
-      confidenceScore: 0.94,
-      recommendedCivilActions: [actionTaken || "Dispatched emergency dewatering units."],
+      affectedInfrastructure: Array.isArray(row.affected_infrastructure)
+        ? row.affected_infrastructure
+        : typeof row.affected_infrastructure === "string"
+        ? (JSON.parse(row.affected_infrastructure) as string[])
+        : [],
+      issuedAt: row.issued_at ? new Date(row.issued_at).toISOString() : new Date().toISOString(),
+      confidenceScore: Number(row.confidence_score || 0.85),
+      recommendedCivilActions: Array.isArray(row.recommended_actions)
+        ? row.recommended_actions
+        : ["Deploy emergency mobile pumps."],
       status: "acknowledged",
-      acknowledgedBy: operatorId,
-      acknowledgedAt: timestamp,
+      acknowledgedBy: row.acknowledged_by || operatorId,
+      acknowledgedAt: row.acknowledged_at
+        ? new Date(row.acknowledged_at).toISOString()
+        : new Date().toISOString(),
     };
-    inMemoryIncidents.unshift(newAlert);
-    updatedAlert = newAlert;
-  }
 
-  const pool = getPgPool();
-  if (pool) {
-    try {
-      await pool.query(
-        `UPDATE incident_alerts
-         SET status = 'ACKNOWLEDGED',
-             acknowledged_by = $1,
-             acknowledged_at = NOW()
-         WHERE id::text = $2 OR alert_code = $2`,
-        [operatorId, alertIdOrCode]
-      );
-    } catch (err) {
-      console.warn("[AlertTriageService] DB update failed, acknowledgment saved in memory.", err);
+    const idx = inMemoryIncidents.findIndex(
+      (a) => a.id === updatedAlert.id || a.alertCode === updatedAlert.alertCode
+    );
+    if (idx !== -1) {
+      inMemoryIncidents[idx] = updatedAlert;
     }
-  }
 
-  return {
-    success: true,
-    updatedAlert,
-    message: `Alert ${alertIdOrCode} successfully acknowledged by ${operatorId}. ${
-      actionTaken ? `Dispatch order: "${actionTaken}".` : "Dispatch protocol initiated."
-    }`,
-  };
+    return {
+      success: true,
+      persisted: true,
+      updatedAlert,
+      message: `Alert ${alertIdOrCode} successfully acknowledged and persisted by ${operatorId}. ${
+        actionTaken ? `Dispatch order: "${actionTaken}".` : "Dispatch protocol initiated."
+      }`,
+    };
+  } catch (err) {
+    console.warn("[AlertTriageService] DB acknowledgement failed:", err);
+    return {
+      success: false,
+      persisted: false,
+      dbUnavailable: true,
+      updatedAlert: null,
+      message: "Database error while persisting incident acknowledgement.",
+    };
+  }
 }
 
 export interface TacticalActionStep {

@@ -1,5 +1,14 @@
 // JalNetra Global — Intelligence-Grade Security Headers (OWASP Hardened)
 
+function buildConnectSrc(): string {
+  const isProd = process.env.NODE_ENV === "production";
+  const base = ["'self'", "https://psl.noaa.gov", "https://*.openstreetmap.org"];
+  if (!isProd) {
+    base.push("http://localhost:*", "ws://localhost:*", "wss://localhost:*");
+  }
+  return `connect-src ${base.join(" ")}`;
+}
+
 export const SECURITY_HEADERS = [
   {
     key: "X-DNS-Prefetch-Control",
@@ -41,8 +50,8 @@ export const SECURITY_HEADERS = [
       "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://images.unsplash.com",
       // Fonts: self, data URIs
       "font-src 'self' data:",
-      // Connections: allow self, NOAA API, NASA feeds, local dev websockets
-      "connect-src 'self' https://psl.noaa.gov https://*.openstreetmap.org http://localhost:* ws://localhost:* wss://localhost:*",
+      // Connections: allow self, NOAA API, NASA feeds; restrict localhost sockets strictly to non-production
+      buildConnectSrc(),
       // Workers: blob & self for Three.js / WebGL background compute
       "worker-src 'self' blob:",
       "frame-ancestors 'none'",

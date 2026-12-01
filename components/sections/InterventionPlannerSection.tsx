@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition, useCallback } from "react";
+import React, { useState, useEffect, useTransition, useCallback, useMemo, useRef } from "react";
 import { GlassCard } from "../ui/GlassCard";
 import { Button } from "../ui/Button";
 import { Badge } from "../ui/Badge";
@@ -46,6 +46,7 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
 
   // 2. Scenario Slider Levers
   const [rainfallMm, setRainfallMm] = useState<number>(65);
+  const initialRainfallRef = useRef<number>(65);
   const [addedStorageKiloLitres, setAddedStorageKiloLitres] = useState<number>(80);
   const [permeablePavementPct, setPermeablePavementPct] = useState<number>(25);
   const [activeRechargeWells, setActiveRechargeWells] = useState<boolean>(true);
@@ -54,7 +55,6 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
   // 3. Data & Registry State
   const [wardSites, setWardSites] = useState<CatchmentSite[]>([]);
   const [availableInterventions, setAvailableInterventions] = useState<InterventionOption[]>([]);
-  const [activeSiteData, setActiveSiteData] = useState<CatchmentSite | null>(null);
 
   // 4. Persistence & Execution State
   const [isCalculating, setIsCalculating] = useState<boolean>(false);
@@ -63,7 +63,14 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
   const [scenarioHash, setScenarioHash] = useState<string>("");
   const [constraintNotice, setConstraintNotice] = useState<string | null>(null);
   const [savedVaultOpen, setSavedVaultOpen] = useState<boolean>(false);
-  const [recentScenarios, setRecentScenarios] = useState<any[]>([]);
+  const [recentScenarios, setRecentScenarios] = useState<Array<{
+    scenarioHash: string;
+    scenarioName: string;
+    wardNumber: number;
+    rainfallEventMm: number;
+    createdAt?: string;
+    results?: { deltas?: { runoffAvoidedML?: number } };
+  }>>([]);
   const [hashLookupInput, setHashLookupInput] = useState<string>("");
   const [hashLookupError, setHashLookupError] = useState<string | null>(null);
   const [copyConfirmed, setCopyConfirmed] = useState<boolean>(false);
@@ -90,7 +97,15 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
       "Deterministic parameter variation (C ±15%, η ±10%, P ±20%): Zero fabricated probabilities",
     ],
   });
-  const [sensitivityData, setSensitivityData] = useState<any | null>(null);
+  const [sensitivityData, setSensitivityData] = useState<{
+    stabilityScore?: number;
+    baselineAvoidedML?: number;
+    bands?: Array<{ label: string; minML: number; maxML: number }>;
+    harvestableVolumeMLRange: { nominal: number; min: number; max: number; swingPct: number };
+    runoffAvoidedMLRange: { nominal: number; min: number; max: number; swingPct: number };
+    primaryDriver: string;
+    methodology: string;
+  } | null>(null);
   const [calculationVersion, setCalculationVersion] = useState<string>("2.1.0");
   const [reproducibilityVerified, setReproducibilityVerified] = useState<boolean>(true);
 
@@ -118,7 +133,7 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
     async function loadWardData() {
       try {
         // Fetch authoritative sites for this ward
-        const oppRes = await fetch(`/api/v1/opportunities?ward=${selectedWard}&rainfall=${rainfallMm}`);
+        const oppRes = await fetch(`/api/v1/opportunities?ward=${selectedWard}&rainfall=${initialRainfallRef.current}`);
         if (oppRes.ok) {
           const oppData = await oppRes.json();
           if (isMounted) {
@@ -132,10 +147,8 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
           setWardSites(fallbackSites);
           if (fallbackSites.length > 0) {
             setSelectedSiteId(fallbackSites[0].id);
-            setActiveSiteData(fallbackSites[0]);
           } else {
             setSelectedSiteId("");
-            setActiveSiteData(null);
           }
         }
 
@@ -154,7 +167,6 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
           setWardSites(fallbackSites);
           if (fallbackSites.length > 0) {
             setSelectedSiteId(fallbackSites[0].id);
-            setActiveSiteData(fallbackSites[0]);
           }
         }
       }
@@ -166,16 +178,14 @@ export const InterventionPlannerSection: React.FC<InterventionPlannerSectionProp
     };
   }, [selectedWard]);
 
-  // When selectedSiteId changes, update active site data and fetch site opportunities
-  useEffect(() => {
-    if (!selectedSiteId) {
-      setActiveSiteData(null);
-      return;
-    }
-    const found = wardSites.find((s) => s.id === selectedSiteId) || KMC_CATCHMENT_SITES.find((s) => s.id === selectedSiteId);
-    if (found) {
-      setActiveSiteData(found);
-    }
+  // Derive activeSiteData directly from selectedSiteId & wardSites without effect cascading
+  const activeSiteData = useMemo(() => {
+    if (!selectedSiteId) return null;
+    return (
+      wardSites.find((s) => s.id === selectedSiteId) ||
+      KMC_CATCHMENT_SITES.find((s) => s.id === selectedSiteId) ||
+      null
+    );
   }, [selectedSiteId, wardSites]);
 
   // Execute scenario via backend API

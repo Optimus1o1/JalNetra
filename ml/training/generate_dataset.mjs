@@ -57,7 +57,6 @@ function solveReferencePhysics(features) {
   const intHeadroomL = Math.max(0, interventionCapL - intInitialStorageL);
   const intDemandL = dailyNonPotableDemandL * 1.5; // Expanded non-potable network
   const intAcceptedL = Math.min(intHarvestableL, intHeadroomL + intDemandL);
-  const intReusedL = Math.min(intDemandL, intInitialStorageL + intAcceptedL);
 
   // Intervention runoff after circular retention
   const interventionRunoffL = Math.max(0, grossRainL - intAcceptedL);

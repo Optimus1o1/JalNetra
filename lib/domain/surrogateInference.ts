@@ -149,6 +149,13 @@ export interface TreeEnsemble {
   trees: TreeNode[];
 }
 
+export interface SurrogateTargetMetrics {
+  r2Score?: number;
+  mae?: number;
+  negViolations?: number;
+  [key: string]: unknown;
+}
+
 export interface SurrogateArtifact {
   modelMetadata: {
     id: string;
@@ -161,7 +168,12 @@ export interface SurrogateArtifact {
     datasetVersion: string;
     checksumSha256: string;
   };
-  metrics: Record<string, any>;
+  metrics: {
+    avoidedRunoff?: SurrogateTargetMetrics;
+    capturedVolume?: SurrogateTargetMetrics;
+    inferenceLatencyMs?: number;
+    [key: string]: unknown;
+  };
   ensemble: {
     avoidedRunoff: TreeEnsemble;
     capturedVolume: TreeEnsemble;
@@ -174,7 +186,7 @@ let mockArtifactOverride: SurrogateArtifact | null | undefined = undefined;
 /**
  * Cryptographically verifies artifact status, checksum, and ensemble tree dimensions.
  */
-export function verifyArtifactIntegrity(artifact: any): {
+export function verifyArtifactIntegrity(artifact: unknown): {
   isValid: boolean;
   error?: string;
   reason?: FallbackReasonCode;
@@ -187,27 +199,28 @@ export function verifyArtifactIntegrity(artifact: any): {
     };
   }
 
-  if (artifact.modelMetadata?.status !== "CERTIFIED") {
+  const candidate = artifact as Partial<SurrogateArtifact>;
+  if (candidate.modelMetadata?.status !== "CERTIFIED") {
     return {
       isValid: false,
-      error: `Model status '${artifact.modelMetadata?.status}' is not CERTIFIED`,
+      error: `Model status '${candidate.modelMetadata?.status}' is not CERTIFIED`,
       reason: "ARTIFACT_UNAVAILABLE",
     };
   }
 
-  if (artifact.modelMetadata?.checksumSha256 !== EXPECTED_CERTIFIED_CHECKSUM) {
+  if (candidate.modelMetadata?.checksumSha256 !== EXPECTED_CERTIFIED_CHECKSUM) {
     return {
       isValid: false,
-      error: `Checksum mismatch: expected ${EXPECTED_CERTIFIED_CHECKSUM}, received ${artifact.modelMetadata?.checksumSha256}`,
+      error: `Checksum mismatch: expected ${EXPECTED_CERTIFIED_CHECKSUM}, received ${candidate.modelMetadata?.checksumSha256}`,
       reason: "ARTIFACT_CHECKSUM_MISMATCH",
     };
   }
 
   if (
-    !Array.isArray(artifact.ensemble?.avoidedRunoff?.trees) ||
-    artifact.ensemble.avoidedRunoff.trees.length !== 45 ||
-    !Array.isArray(artifact.ensemble?.capturedVolume?.trees) ||
-    artifact.ensemble.capturedVolume.trees.length !== 45
+    !Array.isArray(candidate.ensemble?.avoidedRunoff?.trees) ||
+    candidate.ensemble.avoidedRunoff.trees.length !== 45 ||
+    !Array.isArray(candidate.ensemble?.capturedVolume?.trees) ||
+    candidate.ensemble.capturedVolume.trees.length !== 45
   ) {
     return {
       isValid: false,

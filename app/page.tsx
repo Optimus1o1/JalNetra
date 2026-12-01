@@ -66,6 +66,14 @@ const AlertsSection = dynamic(
   { ssr: false, loading: () => <LoadingView label="Loading Incident Triage & Alerts Grid..." /> }
 );
 
+const BuildingIntelligenceSection = dynamic(
+  () =>
+    import("@/components/buildings/BuildingIntelligenceSection").then(
+      (m) => m.BuildingIntelligenceSection
+    ),
+  { ssr: false, loading: () => <LoadingView label="Loading Building & Society Water Intelligence..." /> }
+);
+
 function LoadingView({ label }: { label: string }) {
   return (
     <div className="min-h-[400px] flex flex-col items-center justify-center p-8 rounded-xl border border-slate-800 bg-slate-950/60 backdrop-blur-md space-y-3">
@@ -83,7 +91,6 @@ import {
   PlaySquare,
   ShieldAlert,
   Bell,
-  Cpu,
   LayoutDashboard,
   ArrowRight,
   Layers,
@@ -104,6 +111,7 @@ export default function JalNetraApp() {
         hash &&
         [
           "cockpit",
+          "buildings",
           "planner",
           "water-balance",
           "storm-mode",
@@ -513,6 +521,9 @@ export default function JalNetraApp() {
 
         {/* VIEW 10: ALERTS & DECISION TRIAGE */}
         {activeScreen === "alerts" && <AlertsSection />}
+
+        {/* VIEW 11: BUILDING & SOCIETY WATER INTELLIGENCE */}
+        {activeScreen === "buildings" && <BuildingIntelligenceSection />}
       </main>
 
       {/* Slide-out Ward Telemetry & Simulation Drawer */}

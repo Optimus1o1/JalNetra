@@ -16,11 +16,8 @@ export interface DatabaseHealthStatus {
 }
 
 declare global {
-  // eslint-disable-next-line no-var
   var prismaGlobal: PrismaClient | undefined;
-  // eslint-disable-next-line no-var
   var pgPoolGlobal: pg.Pool | undefined;
-  // eslint-disable-next-line no-var
   var dbHealthCache: { status: DatabaseHealthStatus; expiresAt: number } | undefined;
 }
 
@@ -29,10 +26,15 @@ function createPool(): pg.Pool | null {
   if (!connectionString) return null;
 
   try {
-    const isLocal = connectionString.includes("localhost") || connectionString.includes("127.0.0.1");
+    const isLocal =
+      connectionString.includes("localhost") ||
+      connectionString.includes("127.0.0.1") ||
+      connectionString.includes("sslmode=disable");
+    const strictSsl =
+      process.env.JALNETRA_DB_SSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() === "true";
     const pool = new pg.Pool({
       connectionString,
-      ssl: isLocal ? false : { rejectUnauthorized: false },
+      ssl: isLocal ? false : { rejectUnauthorized: strictSsl },
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,
@@ -86,13 +88,6 @@ export function getPrismaClient(): PrismaClient | null {
 
 export function getPgPool(): pg.Pool | null {
   if (!process.env.DATABASE_URL) return null;
-  if (
-    global.dbHealthCache &&
-    global.dbHealthCache.expiresAt > Date.now() &&
-    global.dbHealthCache.status.operationalMode === "FALLBACK_MODE"
-  ) {
-    return null;
-  }
   if (!global.pgPoolGlobal) {
     global.pgPoolGlobal = createPool() || undefined;
   }
@@ -132,7 +127,7 @@ export async function checkDatabaseHealth(forceCheck = false): Promise<DatabaseH
       error: "Prisma client could not connect to PostgreSQL",
       checkedAt: new Date().toISOString(),
     };
-    global.dbHealthCache = { status: degradedStatus, expiresAt: now + 30000 };
+    global.dbHealthCache = { status: degradedStatus, expiresAt: now + 5000 };
     return degradedStatus;
   }
 
@@ -164,7 +159,7 @@ export async function checkDatabaseHealth(forceCheck = false): Promise<DatabaseH
       error: errMsg,
       checkedAt: new Date().toISOString(),
     };
-    global.dbHealthCache = { status: failedStatus, expiresAt: now + 30000 };
+    global.dbHealthCache = { status: failedStatus, expiresAt: now + 5000 };
     return failedStatus;
   }
 }

@@ -1,5 +1,5 @@
 import { getAllSites, getSitesByWard, getSiteById } from "./catchmentSiteRepository";
-import { matchNonPotableDemand, DEFAULT_INSTITUTIONAL_PROFILE } from "../domain/demandMatcher";
+import { matchNonPotableDemand } from "../domain/demandMatcher";
 import { DemandProfile, DemandMatchResult, ProvenanceType } from "../domain/types";
 import { OperationalMode } from "../db";
 

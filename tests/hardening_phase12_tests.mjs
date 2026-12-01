@@ -11,7 +11,7 @@ import {
 import { generateScenarioHash } from "../lib/domain/scenarioCache.ts";
 
 const BASE_URL = process.env.TEST_APP_URL || "http://localhost:3000";
-const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "jn_telemetry_edge_secure_2026";
+const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "";
 const INGEST_HEADERS = {
   "Content-Type": "application/json",
   "Authorization": `Bearer ${TELEMETRY_KEY}`,

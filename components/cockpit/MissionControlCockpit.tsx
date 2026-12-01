@@ -655,7 +655,7 @@ export const MissionControlCockpit: React.FC<MissionControlCockpitProps> = ({
                 className="flow-line"
               />
               <text x="410" y="420" fill="#7dd3fc" fontFamily="JetBrains Mono" fontSize="8">
-                TOLLY'S NULLAH (ADI GANGA)
+                TOLLY&apos;S NULLAH (ADI GANGA)
               </text>
 
               {/* Sluice Gate Nodes */}

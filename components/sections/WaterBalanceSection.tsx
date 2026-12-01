@@ -297,7 +297,7 @@ export const WaterBalanceSection: React.FC<WaterBalanceSectionProps> = ({
               <p className="text-slate-400 leading-relaxed">
                 {activeInterventionMode ? (
                   <>
-                    By deploying modular rooftop cisterns, bio-retention swales, and dual infiltration shafts, the city intercepts <strong>{captureML} ML</strong> of stormwater before it can enter silted drainage canals like Bagjola and Tolly's Nullah. This satisfies <strong>{reuseML} ML</strong> of institutional non-potable demand and safely recharges <strong>{rechargeML} ML</strong> into the regional aquifer.
+                    By deploying modular rooftop cisterns, bio-retention swales, and dual infiltration shafts, the city intercepts <strong>{captureML} ML</strong> of stormwater before it can enter silted drainage canals like Bagjola and Tolly&apos;s Nullah. This satisfies <strong>{reuseML} ML</strong> of institutional non-potable demand and safely recharges <strong>{rechargeML} ML</strong> into the regional aquifer.
                   </>
                 ) : (
                   <>

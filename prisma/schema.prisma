@@ -239,3 +239,493 @@ model wards {
   @@index([geom], map: "wards_geom_gist_idx", type: Gist)
   @@index([ward_number])
 }
+
+// ============================================================================
+// BUILDING & SOCIETY WATER INTELLIGENCE FOUNDATION MODELS
+// ============================================================================
+
+model organizations {
+  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  org_key                  String                     @unique
+  name                     String
+  org_type                 String
+  ward_number              Int?
+  address                  String?
+  city                     String                     @default("Kolkata")
+  state                    String                     @default("West Bengal")
+  postal_code              String?
+  expected_building_count  Int?
+  total_units              Int?
+  property_management_info String?
+  description              String?
+  latitude                 Float?
+  longitude                Float?
+  created_by               String
+  created_at               DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at               DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organization_memberships organization_memberships[]
+  organization_invitations organization_invitations[]
+  buildings                buildings[]
+  building_assessments     building_assessments[]
+  water_assets             water_assets[]
+  water_ledger_entries           water_ledger_entries[]
+  maintenance_tasks              maintenance_tasks[]
+  storage_optimization_scenarios storage_optimization_scenarios[]
+  asset_inspections              asset_inspections[]
+  maintenance_work_orders        maintenance_work_orders[]
+  maintenance_schedules          maintenance_schedules[]
+  performance_ratings            performance_ratings[]
+
+  @@index([org_type], map: "organizations_type_idx")
+  @@index([ward_number], map: "organizations_ward_idx")
+}
+
+model organization_memberships {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id     String          @db.Uuid
+  actor_id            String
+  user_id             String?         @db.Uuid
+  role                String          @default("VIEWER")
+  status              String          @default("ACTIVE")
+  created_at          DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at          DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_by_actor_id String?
+  organizations       organizations   @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  customer_users      customer_users? @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([organization_id, actor_id], map: "org_memberships_org_actor_uq")
+  @@index([actor_id], map: "org_memberships_actor_idx")
+  @@index([organization_id, status], map: "org_memberships_org_status_idx")
+  @@index([user_id], map: "org_memberships_user_idx")
+}
+
+model buildings {
+  id                           String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  building_key                 String                 @unique
+  organization_id              String?                @db.Uuid
+  owner_actor_id               String
+  name                         String
+  category                     String
+  location_address             String
+  ward_number                  Int?
+  latitude                     Float?
+  longitude                    Float?
+  roof_area_sq_m               Float
+  open_ground_area_sq_m        Float                  @default(0)
+  roof_material                String
+  runoff_coefficient           Float
+  collection_efficiency        Float
+  has_existing_rwh             Boolean                @default(false)
+  has_filtration               Boolean                @default(false)
+  has_first_flush              Boolean                @default(false)
+  has_gutters_downpipes        Boolean                @default(true)
+  has_overflow_arrangement     Boolean                @default(false)
+  has_recharge_structure       Boolean                @default(false)
+  existing_storage_capacity_l  Float
+  current_storage_level_l      Float?
+  daily_non_potable_demand_l   Float
+  floors                       Int?
+  unit_count                   Int?
+  soil_infiltration_rate_mm_hr Float?
+  depth_to_water_table_m       Float?
+  parameter_provenance         Json                   @default("{}")
+  created_at                   DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at                   DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organizations                organizations?         @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  building_assessments         building_assessments[]
+  water_assets                 water_assets[]
+  water_ledger_entries           water_ledger_entries[]
+  maintenance_tasks              maintenance_tasks[]
+  storage_optimization_scenarios storage_optimization_scenarios[]
+  asset_inspections              asset_inspections[]
+  maintenance_work_orders        maintenance_work_orders[]
+  maintenance_schedules          maintenance_schedules[]
+  performance_ratings            performance_ratings[]
+
+  @@index([organization_id], map: "buildings_org_idx")
+  @@index([owner_actor_id], map: "buildings_owner_idx")
+  @@index([category], map: "buildings_category_idx")
+  @@index([ward_number], map: "buildings_ward_idx")
+}
+
+model building_assessments {
+  id                          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  building_id                 String         @db.Uuid
+  organization_id             String?        @db.Uuid
+  scenario_hash               String
+  calculation_version         String
+  model_version               String
+  assessment_date             DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  rainfall_input_mode         String         @default("SINGLE_EVENT")
+  rainfall_mm                 Float
+  gross_rainfall_l            Float
+  potential_harvest_l         Float
+  estimated_capture_l         Float
+  actual_measured_capture_l   Float?
+  monthly_potential_l         Json?
+  annual_potential_l          Float?
+  uncollected_runoff_l        Float
+  existing_storage_capacity_l Float
+  estimated_available_storage_l Float
+  estimated_reuse_l           Float
+  actual_measured_reuse_l     Float?
+  potential_overflow_l        Float
+  recharge_suitability        String
+  demand_offset_pct           Float
+  proposed_improvements       Json
+  input_snapshot              Json
+  result_snapshot             Json
+  provenance_summary          Json
+  data_quality_state          String         @default("VALID")
+  created_by                  String
+  created_at                  DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  buildings                   buildings      @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations               organizations? @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([building_id, created_at(sort: Desc)], map: "building_assessments_bldg_created_idx")
+  @@index([scenario_hash], map: "building_assessments_hash_idx")
+  @@index([organization_id], map: "building_assessments_org_idx")
+}
+
+model water_assets {
+  id                               String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id                  String?                   @db.Uuid
+  building_id                      String?                   @db.Uuid
+  is_shared_asset                  Boolean                   @default(false)
+  ownership_scope                  String                    @default("BUILDING")
+  name                             String
+  asset_type                       String
+  capacity_l                       Float?
+  current_level_l                  Float?
+  status                           String                    @default("OPERATIONAL")
+  condition_state                  String                    @default("UNKNOWN")
+  install_date                     DateTime?                 @db.Timestamptz(6)
+  manufacturer                     String?
+  model                            String?
+  expected_service_life_years      Int?
+  warranty_expiry                  DateTime?                 @db.Timestamptz(6)
+  documentation_ref                String?
+  last_inspection_date             DateTime?                 @db.Timestamptz(6)
+  last_maintenance_date            DateTime?                 @db.Timestamptz(6)
+  next_scheduled_maintenance_date  DateTime?                 @db.Timestamptz(6)
+  last_condition_updated_by        String?
+  last_condition_updated_at        DateTime?                 @db.Timestamptz(6)
+  notes                            String?
+  created_at                       DateTime                  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at                       DateTime                  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organizations                    organizations?            @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings                        buildings?                @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  water_ledger_entries             water_ledger_entries[]
+  maintenance_tasks                maintenance_tasks[]
+  asset_inspections                asset_inspections[]
+  maintenance_work_orders          maintenance_work_orders[]
+  maintenance_schedules            maintenance_schedules[]
+
+  @@index([organization_id, is_shared_asset], map: "water_assets_org_shared_idx")
+  @@index([organization_id, ownership_scope], map: "water_assets_org_scope_idx")
+  @@index([building_id], map: "water_assets_building_idx")
+}
+
+model water_ledger_entries {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id    String?                @db.Uuid
+  building_id        String?                @db.Uuid
+  water_asset_id     String?                @db.Uuid
+  entry_date         DateTime               @db.Timestamptz(6)
+  recorded_at        DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  category           String
+  transaction_type   String                 @default("INFLOW")
+  usage_category     String?
+  volume_l           Float
+  volume_unit        String                 @default("L")
+  source_label       String
+  cost_paisa         BigInt?
+  tanker_capacity_l  Float?
+  payment_status     String?
+  measurement_method String                 @default("MANUAL_LOG")
+  meter_ref          String?
+  supplier_ref       String?
+  supporting_ref     String?
+  corrects_entry_id  String?                @db.Uuid
+  notes              String?
+  provenance_class   String                 @default("USER_PROVIDED")
+  quality_state      String                 @default("VALID")
+  idempotency_key    String?                @unique
+  fingerprint_hash   String
+  created_by         String
+  created_at         DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organizations      organizations?         @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings          buildings?             @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  water_assets       water_assets?          @relation(fields: [water_asset_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  corrected_entry    water_ledger_entries?  @relation("water_ledger_corrections", fields: [corrects_entry_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  correction_entries water_ledger_entries[] @relation("water_ledger_corrections")
+
+  @@index([organization_id, entry_date(sort: Desc)], map: "water_ledger_org_date_idx")
+  @@index([organization_id, category, entry_date(sort: Desc)], map: "water_ledger_org_cat_date_idx")
+  @@index([building_id, entry_date(sort: Desc)], map: "water_ledger_bldg_date_idx")
+  @@index([corrects_entry_id], map: "water_ledger_corrects_idx")
+  @@index([fingerprint_hash], map: "water_ledger_fingerprint_idx")
+}
+
+model maintenance_tasks {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id  String?        @db.Uuid
+  building_id      String?        @db.Uuid
+  water_asset_id   String?        @db.Uuid
+  title            String
+  asset_category   String
+  due_date         DateTime       @db.Timestamptz(6)
+  priority         String         @default("MEDIUM")
+  status           String         @default("PENDING")
+  recurrence_days  Int?
+  inspection_notes String?
+  completed_at     DateTime?      @db.Timestamptz(6)
+  completed_by     String?
+  supporting_ref   String?
+  created_by       String
+  created_at       DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at       DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organizations    organizations? @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings        buildings?     @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  water_assets     water_assets?  @relation(fields: [water_asset_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([organization_id, status, due_date], map: "maintenance_org_status_due_idx")
+  @@index([building_id, status], map: "maintenance_bldg_status_idx")
+}
+
+model storage_optimization_scenarios {
+  id                     String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id        String?        @db.Uuid
+  building_id            String?        @db.Uuid
+  scope_type             String
+  scenario_hash          String
+  rainfall_mode          String
+  rainfall_total_mm      Float
+  installed_storage_l    Float
+  candidate_capacities_l Json
+  input_snapshot         Json
+  result_snapshot        Json
+  provenance_class       String         @default("SIMULATED")
+  data_quality_state     String         @default("VALID")
+  created_by             String
+  created_at             DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organizations          organizations? @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings              buildings?     @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, created_at(sort: Desc)], map: "storage_opt_org_created_idx")
+  @@index([building_id, created_at(sort: Desc)], map: "storage_opt_bldg_created_idx")
+  @@index([scenario_hash], map: "storage_opt_hash_idx")
+}
+
+model asset_inspections {
+  id                   String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  water_asset_id       String         @db.Uuid
+  organization_id      String?        @db.Uuid
+  building_id          String?        @db.Uuid
+  inspection_date      DateTime       @db.Timestamptz(6)
+  inspector_actor_id   String
+  inspection_category  String
+  observed_condition   String
+  operational_status   String
+  identified_defects   String?
+  severity             String         @default("LOW")
+  recommended_action   String?
+  notes                String?
+  evidence_ref         String?
+  next_inspection_date DateTime?      @db.Timestamptz(6)
+  provenance_class     String         @default("USER_PROVIDED")
+  created_at           DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  water_assets         water_assets   @relation(fields: [water_asset_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations        organizations? @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings            buildings?     @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([water_asset_id, inspection_date(sort: Desc)], map: "asset_inspections_asset_date_idx")
+  @@index([organization_id, inspection_date(sort: Desc)], map: "asset_inspections_org_date_idx")
+  @@index([building_id, inspection_date(sort: Desc)], map: "asset_inspections_bldg_date_idx")
+}
+
+model maintenance_work_orders {
+  id                     String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  water_asset_id         String         @db.Uuid
+  organization_id        String?        @db.Uuid
+  building_id            String?        @db.Uuid
+  title                  String
+  description            String?
+  priority               String         @default("MEDIUM")
+  status                 String         @default("OPEN")
+  reported_issue         String?
+  assigned_to            String?
+  target_completion_date DateTime?      @db.Timestamptz(6)
+  actual_completion_date DateTime?      @db.Timestamptz(6)
+  resolution_notes       String?
+  estimated_cost_paisa   BigInt?
+  actual_cost_paisa      BigInt?
+  supporting_evidence    String?
+  status_history         Json           @default("[]")
+  created_by             String
+  updated_by             String
+  created_at             DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at             DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  water_assets           water_assets   @relation(fields: [water_asset_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations          organizations? @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings              buildings?     @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, status, priority], map: "work_orders_org_status_idx")
+  @@index([building_id, status], map: "work_orders_bldg_status_idx")
+  @@index([water_asset_id, status], map: "work_orders_asset_status_idx")
+}
+
+model maintenance_schedules {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  water_asset_id     String         @db.Uuid
+  organization_id    String?        @db.Uuid
+  building_id        String?        @db.Uuid
+  title              String
+  description        String?
+  recurrence_kind    String         @default("QUARTERLY")
+  interval_days      Int?
+  next_due_date      DateTime       @db.Timestamptz(6)
+  last_executed_date DateTime?      @db.Timestamptz(6)
+  active             Boolean        @default(true)
+  created_by         String
+  created_at         DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at         DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  water_assets       water_assets   @relation(fields: [water_asset_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organizations      organizations? @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings          buildings?     @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, active, next_due_date], map: "maint_sched_org_due_idx")
+  @@index([building_id, active, next_due_date], map: "maint_sched_bldg_due_idx")
+  @@index([water_asset_id], map: "maint_sched_asset_idx")
+}
+
+model performance_ratings {
+  id                     String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id        String?        @db.Uuid
+  building_id            String?        @db.Uuid
+  scope_type             String
+  reporting_period_start DateTime       @db.Timestamptz(6)
+  reporting_period_end   DateTime       @db.Timestamptz(6)
+  overall_score          Float?
+  star_rating            Int?
+  rating_status          String
+  dimension_scores       Json
+  evidence_coverage      Json
+  methodology_version    String
+  calculation_version    String
+  input_hash             String
+  calculated_at          DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_by             String
+  provenance_summary     Json
+  exclusion_reasons      Json           @default("[]")
+  limitations            Json           @default("[]")
+  result_snapshot        Json
+  organizations          organizations? @relation(fields: [organization_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  buildings              buildings?     @relation(fields: [building_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, calculated_at(sort: Desc)], map: "perf_ratings_org_calc_idx")
+  @@index([building_id, calculated_at(sort: Desc)], map: "perf_ratings_bldg_calc_idx")
+  @@index([input_hash], map: "perf_ratings_hash_idx")
+}
+
+model customer_users {
+  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                    String
+  actor_id                 String                     @unique(map: "customer_users_actor_id_uq")
+  full_name                String
+  password_hash            String?
+  email_verified_at        DateTime?                  @db.Timestamptz(6)
+  status                   String                     @default("PENDING_VERIFICATION")
+  token_version            Int                        @default(1)
+  failed_login_attempts    Int                        @default(0)
+  locked_until             DateTime?                  @db.Timestamptz(6)
+  deactivated_at           DateTime?                  @db.Timestamptz(6)
+  created_at               DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at               DateTime                   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  user_sessions            user_sessions[]
+  account_recovery_tokens  account_recovery_tokens[]
+  organization_memberships organization_memberships[]
+  accepted_invitations     organization_invitations[]
+
+  @@index([status], map: "customer_users_status_idx")
+}
+
+model user_sessions {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String?         @db.Uuid
+  actor_id      String
+  account_type  String          @default("CUSTOMER")
+  token_version Int             @default(1)
+  ip_hash       String?
+  user_agent    String?
+  expires_at    DateTime        @db.Timestamptz(6)
+  revoked_at    DateTime?       @db.Timestamptz(6)
+  revoked_reason String?
+  last_seen_at  DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  created_at    DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  customer_users customer_users? @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, revoked_at, expires_at], map: "user_sessions_user_idx")
+  @@index([actor_id, revoked_at], map: "user_sessions_actor_idx")
+}
+
+model account_recovery_tokens {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String         @db.Uuid
+  purpose        String
+  token_hash     String         @unique(map: "account_recovery_tokens_hash_uq")
+  expires_at     DateTime       @db.Timestamptz(6)
+  consumed_at    DateTime?      @db.Timestamptz(6)
+  created_at     DateTime       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  customer_users customer_users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, purpose, expires_at], map: "account_recovery_tokens_user_idx")
+}
+
+model organization_invitations {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id     String          @db.Uuid
+  invited_email       String
+  role                String
+  token_hash          String          @unique(map: "organization_invitations_hash_uq")
+  invited_by_actor_id String
+  status              String          @default("PENDING")
+  expires_at          DateTime        @db.Timestamptz(6)
+  accepted_by_user_id String?         @db.Uuid
+  accepted_at         DateTime?       @db.Timestamptz(6)
+  revoked_at          DateTime?       @db.Timestamptz(6)
+  created_at          DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  organizations       organizations   @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accepted_user       customer_users? @relation(fields: [accepted_by_user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([organization_id, status, expires_at], map: "organization_invitations_org_idx")
+}
+
+model security_audit_logs {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  event_type      String
+  severity        String   @default("INFO")
+  actor_id        String
+  user_id         String?  @db.Uuid
+  organization_id String?  @db.Uuid
+  ip_hash         String?
+  details         String
+  created_at      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "security_audit_logs_created_idx")
+  @@index([organization_id, created_at(sort: Desc)], map: "security_audit_logs_org_idx")
+  @@index([actor_id, created_at(sort: Desc)], map: "security_audit_logs_actor_idx")
+}
+
+model rate_limit_buckets {
+  bucket_key   String
+  tier         String
+  window_ms    BigInt
+  window_start DateTime @db.Timestamptz(6)
+  hit_count    Int      @default(1)
+  expires_at   DateTime @db.Timestamptz(6)
+  updated_at   DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@id([bucket_key, tier])
+  @@index([expires_at], map: "rate_limit_buckets_expires_idx")
+}

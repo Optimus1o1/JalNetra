@@ -7,8 +7,8 @@ export interface PersistedScenarioRecord {
   rainfallEventMm: number;
   calculationVersion: string;
   modelVersion: string;
-  inputs: Record<string, any>;
-  results: Record<string, any>;
+  inputs: Record<string, unknown>;
+  results: Record<string, unknown>;
   provenance: string;
   createdAt?: string;
 }
@@ -20,8 +20,8 @@ export interface SaveScenarioInput {
   rainfallEventMm: number;
   calculationVersion: string;
   modelVersion: string;
-  inputs: Record<string, any>;
-  results: Record<string, any>;
+  inputs: Record<string, unknown>;
+  results: Record<string, unknown>;
   provenance?: string;
 }
 

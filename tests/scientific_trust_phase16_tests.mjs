@@ -42,9 +42,6 @@ const MOCK_SITE = {
 };
 
 const BASE_URL = process.env.TEST_APP_URL || "http://localhost:3000";
-const DB_URL =
-  process.env.DATABASE_URL ||
-  "postgresql://jalnetra_app:JalNetra2026PostgresSecure%21@db.mmnwbougzgmcootdggqv.supabase.co:5432/postgres";
 
 test("JALNETRA Phase 16 — Scientific Trust, Scenario Reproducibility & Uncertainty Guardrails Certification", async (t) => {
     // =========================================================================

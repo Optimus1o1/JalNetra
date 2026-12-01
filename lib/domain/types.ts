@@ -1,4 +1,5 @@
 export type ProvenanceType = "MEASURED" | "SIMULATED" | "PREDICTED" | "ASSUMED";
+export type ExtendedProvenanceType = ProvenanceType | "USER_PROVIDED" | "DEMONSTRATION";
 
 export interface DataProvenance {
   classification: ProvenanceType;

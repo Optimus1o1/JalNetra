@@ -22,10 +22,8 @@ import pg from "pg";
 
 
 const BASE_URL = process.env.TEST_APP_URL || "http://localhost:3000";
-const DB_URL =
-  process.env.DATABASE_URL ||
-  "postgresql://jalnetra_app:JalNetra2026PostgresSecure%21@db.mmnwbougzgmcootdggqv.supabase.co:5432/postgres";
-const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "jn_telemetry_edge_secure_2026";
+const DB_URL = process.env.DATABASE_URL || "";
+const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "";
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => {
@@ -314,14 +312,18 @@ test("JALNETRA Phase 15 — Judge Demo End-to-End System Certification", async (
   await t.test("Workflow H — PostgreSQL & PostGIS Spatial Layer Verification", async (t2) => {
     let client = null;
     try {
+      const isLocalDb =
+        DB_URL.includes("localhost") ||
+        DB_URL.includes("127.0.0.1") ||
+        DB_URL.includes("sslmode=disable");
       const c = new pg.Client({
         connectionString: DB_URL,
-        ssl: { rejectUnauthorized: false },
+        ssl: isLocalDb ? false : { rejectUnauthorized: false },
         connectionTimeoutMillis: 3000,
       });
       await c.connect();
       client = c;
-    } catch (err) {
+    } catch {
       console.warn("[Judge Demo Test] Direct PostgreSQL TCP connection skipped/timed out; proceeding with service-layer verification");
     }
 

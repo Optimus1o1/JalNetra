@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { IOT_SENSOR_NODES } from "@/lib/data/sensorNodesData";
 import { SensorNode } from "@/lib/types";
-import { Waves, Activity, Droplets, Send, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
+import { Waves, Send, CheckCircle2, ShieldCheck } from "lucide-react";
 import { GlassCard } from "../ui/GlassCard";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -20,7 +20,8 @@ export const WaterTwinSection: React.FC = () => {
     setIsSimulatingIngestion(true);
     setIngestionStatus(null);
 
-    const updatedLevel = Number((sensor.waterLevelM + (Math.random() * 0.4 - 0.2)).toFixed(2));
+    const delta = sensor.waterLevelM % 1 >= 0.5 ? -0.12 : 0.14;
+    const updatedLevel = Number(Math.max(0.2, sensor.waterLevelM + delta).toFixed(2));
 
     try {
       const res = await fetch("/api/v1/sensors/observations", {

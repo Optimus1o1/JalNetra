@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import {
   runSurrogateInference,
   getSurrogateModelArtifact,
@@ -12,6 +13,11 @@ import {
   isSurrogateEmergencyDisabled,
 } from "@/lib/domain/inferencePolicy";
 import { surrogateTelemetry } from "@/lib/domain/surrogateTelemetry";
+import {
+  InvalidJsonDepthError,
+  PayloadTooLargeError,
+  readBoundedJsonBody,
+} from "@/lib/security/requestBody";
 
 export async function GET(request: NextRequest) {
   const artifact = getSurrogateModelArtifact();
@@ -34,7 +40,7 @@ export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const includeTelemetry = searchParams.get("telemetry") === "true";
 
-  const responsePayload: Record<string, any> = {
+  const responsePayload: Record<string, unknown> = {
     status: "success",
     activePolicy,
     emergencyDisabled,
@@ -73,7 +79,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = await readBoundedJsonBody<Record<string, unknown>>(request);
     const activePolicy = getActiveInferencePolicy();
     const emergencyDisabled = isSurrogateEmergencyDisabled();
 
@@ -141,7 +147,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error: "Invalid surrogate feature parameters",
-          details: parseRes.error.format(),
+          details: z.treeifyError(parseRes.error),
         },
         { status: 400 }
       );
@@ -156,9 +162,19 @@ export async function POST(request: NextRequest) {
       activePolicy,
       result: inferenceResult,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (err instanceof PayloadTooLargeError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 413 });
+    }
+    if (err instanceof InvalidJsonDepthError || err instanceof SyntaxError) {
+      return NextResponse.json(
+        { error: err.message, code: err instanceof InvalidJsonDepthError ? err.code : "BAD_JSON" },
+        { status: 400 }
+      );
+    }
+    const errMessage = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
-      { error: "Surrogate inference failed", message: err.message },
+      { error: "Surrogate inference failed", message: errMessage },
       { status: 500 }
     );
   }

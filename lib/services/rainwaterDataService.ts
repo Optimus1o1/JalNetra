@@ -19,6 +19,7 @@ import {
   saveScenario,
   listRecentScenarios,
   SaveScenarioInput,
+  PersistedScenarioRecord,
 } from "../repositories/scenarioRepository";
 
 export interface CatchmentSitesResult {
@@ -87,7 +88,9 @@ export async function fetchInterventionsBySiteId(siteId: string): Promise<Interv
   };
 }
 
-export async function getPersistedScenarioRecord(scenarioHash: string): Promise<any | null> {
+export async function getPersistedScenarioRecord(
+  scenarioHash: string
+): Promise<Record<string, unknown> | null> {
   const record = await findByHash(scenarioHash);
   return record ? record.results : null;
 }
@@ -96,7 +99,7 @@ export async function persistScenarioRecord(data: SaveScenarioInput): Promise<bo
   return saveScenario(data);
 }
 
-export async function listRecentScenarioRecords(limit = 10): Promise<any[]> {
+export async function listRecentScenarioRecords(limit = 10): Promise<PersistedScenarioRecord[]> {
   return listRecentScenarios(limit);
 }
 

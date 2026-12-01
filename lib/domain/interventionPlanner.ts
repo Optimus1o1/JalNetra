@@ -46,7 +46,7 @@ export function simulateInterventionScenario(
   // Baseline: No extra storage, default coefficients, water mostly runs off into silted drainage canals
   let baselineHarvestL = 0;
   let baselineReusedL = 0;
-  let baselineRechargedL = 0;
+  const baselineRechargedL = 0;
 
   for (const site of sites) {
     const opp = calculateHarvestableVolume(site, rainfallEventMm);

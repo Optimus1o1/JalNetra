@@ -151,7 +151,7 @@ export function canonicalizeScenarioInputs(
  */
 export function serializeCanonicalScenario(canonical: CanonicalScenarioInputs): string {
   const sortedKeys = Object.keys(canonical).sort() as Array<keyof CanonicalScenarioInputs>;
-  const orderedObj: Record<string, any> = {};
+  const orderedObj: Record<string, unknown> = {};
   for (const k of sortedKeys) {
     orderedObj[k] = canonical[k];
   }
@@ -187,7 +187,7 @@ export function generateScenarioHash(
 export interface CacheEntry {
   hash: string;
   result: InterventionScenarioComparison;
-  inputs?: any;
+  inputs?: Record<string, unknown>;
   createdAt: number;
   calculationVersion: string;
   modelVersion: string;
@@ -220,7 +220,7 @@ export function storeCachedScenario(
   result: InterventionScenarioComparison,
   calculationVersion: string = SCENARIO_CALCULATION_VERSION,
   modelVersion: string = SCENARIO_MODEL_VERSION,
-  inputs?: any
+  inputs?: Record<string, unknown>
 ): void {
   if (scenarioCache.size >= MAX_CACHE_SIZE) {
     // Evict oldest entry (FIFO)
@@ -267,25 +267,28 @@ export function getRecentCachedScenarios(limit = 10): Array<{
   rainfallEventMm: number;
   calculationVersion: string;
   modelVersion: string;
-  inputs: Record<string, any>;
-  results: Record<string, any>;
+  inputs: Record<string, unknown>;
+  results: Record<string, unknown>;
   provenance: string;
   createdAt: string;
 }> {
   const entries = Array.from(scenarioCache.values());
   entries.sort((a, b) => b.createdAt - a.createdAt);
-  return entries.slice(0, limit).map((e) => ({
-    scenarioHash: e.hash,
-    scenarioName: e.result.scenarioName,
-    wardNumber: e.result.wardNumber,
-    rainfallEventMm: e.result.rainfallEventMm || 65,
-    calculationVersion: e.calculationVersion,
-    modelVersion: e.modelVersion,
-    inputs: e.inputs || {},
-    results: e.result,
-    provenance: (e.result as any).provenance || "SIMULATED",
-    createdAt: new Date(e.createdAt).toISOString(),
-  }));
+  return entries.slice(0, limit).map((e) => {
+    const resultRecord = e.result as unknown as Record<string, unknown>;
+    return {
+      scenarioHash: e.hash,
+      scenarioName: e.result.scenarioName,
+      wardNumber: e.result.wardNumber,
+      rainfallEventMm: e.result.rainfallEventMm || 65,
+      calculationVersion: e.calculationVersion,
+      modelVersion: e.modelVersion,
+      inputs: e.inputs || {},
+      results: resultRecord,
+      provenance: typeof resultRecord.provenance === "string" ? resultRecord.provenance : "SIMULATED",
+      createdAt: new Date(e.createdAt).toISOString(),
+    };
+  });
 }
 
 /**

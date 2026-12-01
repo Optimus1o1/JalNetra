@@ -56,21 +56,21 @@ export function useDeviceTier(): DeviceTier {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    let raf = 0;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setTier("off");
-      return;
+      raf = requestAnimationFrame(() => setTier("off"));
+      return () => cancelAnimationFrame(raf);
     }
 
     const nav = navigator as Navigator & { deviceMemory?: number };
     if ((nav.deviceMemory ?? 4) < 4 || (navigator.hardwareConcurrency ?? 4) < 4) {
-      setTier("lite");
-      return;
+      raf = requestAnimationFrame(() => setTier("lite"));
+      return () => cancelAnimationFrame(raf);
     }
 
     // ~300ms rAF probe — bail to "lite" if the device struggles before 3D is drawn
     let frames = 0;
     const start = performance.now();
-    let raf = 0;
     function tick(now: number) {
       frames++;
       if (now - start < 300) {
@@ -217,6 +217,7 @@ export const GlobalClimateGlobe3D: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeHotspot, setActiveHotspot] = useState<Hotspot>(HOTSPOTS[0]);
+  const activeHotspotIdRef = useRef<string>(HOTSPOTS[0].id);
   const [hoveredHotspot, setHoveredHotspot] = useState<Hotspot | null>(null);
   const [cloudInspection, setCloudInspection] = useState<CloudInspectionData | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
@@ -261,22 +262,11 @@ export const GlobalClimateGlobe3D: React.FC = () => {
 
   // Mutable refs for zero-re-render Three.js animation loop (/3d-design rule)
   const layersRef = useRef(layers);
-  layersRef.current = layers;
-
   const simSpeedRef = useRef(simSpeed);
-  simSpeedRef.current = simSpeed;
-
   const cloudDriftSpeedRef = useRef<CloudDriftMode>(cloudDriftSpeed);
-  cloudDriftSpeedRef.current = cloudDriftSpeed;
-
   const autoRotateRef = useRef(autoRotate);
-  autoRotateRef.current = autoRotate;
-
   const solarModeRef = useRef<SolarMode>(solarMode);
-  solarModeRef.current = solarMode;
-
   const solarLongitudeRef = useRef<number>(solarLongitude);
-  solarLongitudeRef.current = solarLongitude;
 
   const isVisibleRef = useRef<boolean>(true);
   const targetCameraZRef = useRef<number>(210);
@@ -302,12 +292,32 @@ export const GlobalClimateGlobe3D: React.FC = () => {
   // Direct ref to the 3D touch reticle mesh to allow immediate removal
   const touchReticleMeshRef = useRef<THREE.Mesh | null>(null);
   const cloudInspectionRef = useRef<CloudInspectionData | null>(null);
-  cloudInspectionRef.current = cloudInspection;
 
   // Dedicated Locate Clouds inspection mode toggle
   const [locateCloudsMode, setLocateCloudsMode] = useState<boolean>(true);
   const locateCloudsModeRef = useRef<boolean>(true);
-  locateCloudsModeRef.current = locateCloudsMode;
+
+  useEffect(() => {
+    layersRef.current = layers;
+    simSpeedRef.current = simSpeed;
+    cloudDriftSpeedRef.current = cloudDriftSpeed;
+    autoRotateRef.current = autoRotate;
+    solarModeRef.current = solarMode;
+    solarLongitudeRef.current = solarLongitude;
+    cloudInspectionRef.current = cloudInspection;
+    locateCloudsModeRef.current = locateCloudsMode;
+    activeHotspotIdRef.current = activeHotspot.id;
+  }, [
+    layers,
+    simSpeed,
+    cloudDriftSpeed,
+    autoRotate,
+    solarMode,
+    solarLongitude,
+    cloudInspection,
+    locateCloudsMode,
+    activeHotspot.id,
+  ]);
 
   // Fully remove pointer from globe and dismiss inspection state
   const clearCloudInspection = React.useCallback(() => {
@@ -1373,13 +1383,17 @@ export const GlobalClimateGlobe3D: React.FC = () => {
     window.addEventListener("mouseup", handlePointerUp);
 
     if (typeof window !== "undefined") {
-      (window as any).__jalnetra_inspectCloud = (clientX?: number, clientY?: number) => {
+      const win = window as Window & {
+        __jalnetra_inspectCloud?: (clientX?: number, clientY?: number) => unknown;
+        __jalnetra_clearCloud?: () => void;
+      };
+      win.__jalnetra_inspectCloud = (clientX?: number, clientY?: number) => {
         const rect = container.getBoundingClientRect();
         const cx = clientX ?? Math.round(rect.left + rect.width * 0.52);
         const cy = clientY ?? Math.round(rect.top + rect.height * 0.48);
         return inspectCloudAtPoint(cx, cy, true);
       };
-      (window as any).__jalnetra_clearCloud = () => clearCloudInspection();
+      win.__jalnetra_clearCloud = () => clearCloudInspection();
     }
 
     // 9. IntersectionObserver to Halt GPU Loop When Scrolled Out of View (/3d-design rule)
@@ -1538,7 +1552,7 @@ export const GlobalClimateGlobe3D: React.FC = () => {
       beaconsGroup.visible = currentLayers.beacons;
       if (currentLayers.beacons) {
         beaconMeshes.forEach(({ ring, hotspot }, idx) => {
-          const isHotspotActive = activeHotspot.id === hotspot.id;
+          const isHotspotActive = activeHotspotIdRef.current === hotspot.id;
           const pulse = Math.sin(cloudTimeRef.current * 3.0 + idx) * 0.25;
           const baseScale = isHotspotActive ? 1.25 : 1.0;
           const s = baseScale + pulse;
@@ -1641,8 +1655,12 @@ export const GlobalClimateGlobe3D: React.FC = () => {
       window.removeEventListener("mousemove", handlePointerMove);
       window.removeEventListener("mouseup", handlePointerUp);
       if (typeof window !== "undefined") {
-        delete (window as any).__jalnetra_inspectCloud;
-        delete (window as any).__jalnetra_clearCloud;
+        const win = window as Window & {
+          __jalnetra_inspectCloud?: unknown;
+          __jalnetra_clearCloud?: unknown;
+        };
+        delete win.__jalnetra_inspectCloud;
+        delete win.__jalnetra_clearCloud;
       }
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
@@ -1664,7 +1682,7 @@ export const GlobalClimateGlobe3D: React.FC = () => {
       fallbackDay.dispose();
       fallbackNight.dispose();
     };
-  }, [deviceTier]);
+  }, [deviceTier, clearCloudInspection]);
 
   const handleZoom = (direction: "in" | "out") => {
     const step = 28;

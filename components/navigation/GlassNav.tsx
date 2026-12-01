@@ -23,11 +23,14 @@ import {
   Droplets,
   Zap,
   Activity,
+  Building2,
 } from "lucide-react";
 import { JalNetraLogo } from "@/components/brand/JalNetraLogo";
 
 interface OperatorSession {
   callSign: string;
+  displayName?: string;
+  accountType?: "CUSTOMER" | "OPERATOR";
   clearance: string;
   clearanceName: string;
   badge: string;
@@ -81,6 +84,7 @@ export const GlassNav: React.FC<GlassNavProps> = ({
 
   const navItems = [
     { id: "cockpit", label: "Cockpit", icon: LayoutDashboard, href: "/" },
+    { id: "buildings", label: "Buildings", icon: Building2, href: "/#buildings", badge: "New" },
     { id: "planner", label: "Interventions", icon: Layers, href: "/#planner" },
     { id: "water-balance", label: "Water Balance", icon: Droplets, href: "/#water-balance" },
     { id: "storm-mode", label: "Storm Mode", icon: Zap, href: "/#storm-mode", badge: "Live" },
@@ -100,7 +104,7 @@ export const GlassNav: React.FC<GlassNavProps> = ({
         onSelectScreen(id);
       }
       try {
-        window.location.hash = id;
+        window.history.replaceState(null, "", `#${id}`);
       } catch {
         // ignore in SSR
       }
@@ -132,7 +136,7 @@ export const GlassNav: React.FC<GlassNavProps> = ({
                 key={item.id}
                 onClick={() => handleNavClick(item.id)}
                 className={cn(
-                  "flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 rounded-md text-[11px] font-mono transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0",
+                  "flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-md text-[10.5px] xl:text-[11px] font-mono transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0",
                   isActive
                     ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 font-semibold shadow-[0_0_12px_rgba(6,182,212,0.18)]"
                     : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
@@ -162,9 +166,13 @@ export const GlassNav: React.FC<GlassNavProps> = ({
             <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#091322] border border-cyan-500/40 text-[10px] font-mono text-cyan-300 shrink-0 shadow-[0_0_12px_rgba(6,182,212,0.15)]">
               <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <div className="flex flex-col text-left">
-                <span className="font-bold text-white leading-tight tracking-wide">{session.callSign}</span>
+                <span className="font-bold text-white leading-tight tracking-wide">
+                  {session.displayName || session.callSign}
+                </span>
                 <span className="text-[8px] text-cyan-400 uppercase tracking-tight font-semibold">
-                  {session.clearance.toUpperCase()} // RK-{session.rank}
+                  {session.accountType === "CUSTOMER"
+                    ? "CUSTOMER ACCOUNT"
+                    : `${session.clearance.toUpperCase()} // RK-${session.rank}`}
                 </span>
               </div>
               <button

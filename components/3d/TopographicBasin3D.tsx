@@ -38,16 +38,35 @@ export const TopographicBasin3D: React.FC<TopographicBasin3DProps> = ({ onSelect
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>("orbit");
   const [isAutoRotating, setIsAutoRotating] = useState<boolean>(false);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(600);
 
   // References for live Three.js synchronization (prevents closure staleness)
   const floodPlaneRef = useRef<number>(floodPlaneM);
-  floodPlaneRef.current = floodPlaneM;
-
   const viewModeRef = useRef<ViewMode>(viewMode);
-  viewModeRef.current = viewMode;
-
   const isAutoRotatingRef = useRef<boolean>(isAutoRotating);
-  isAutoRotatingRef.current = isAutoRotating;
+  const hoveredCellIdRef = useRef<string | null>(hoveredCell?.id ?? null);
+  const selectedCellRef = useRef<GridCell | null>(selectedCell);
+  const onSelectWardRef = useRef<TopographicBasin3DProps["onSelectWard"]>(onSelectWard);
+
+  useEffect(() => {
+    floodPlaneRef.current = floodPlaneM;
+    viewModeRef.current = viewMode;
+    isAutoRotatingRef.current = isAutoRotating;
+    hoveredCellIdRef.current = hoveredCell?.id ?? null;
+    selectedCellRef.current = selectedCell;
+    onSelectWardRef.current = onSelectWard;
+  }, [floodPlaneM, viewMode, isAutoRotating, hoveredCell, selectedCell, onSelectWard]);
+
+  useEffect(() => {
+    const updateWidth = () => {
+      if (containerRef.current) {
+        setContainerWidth(containerRef.current.clientWidth || 600);
+      }
+    };
+    updateWidth();
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, []);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -431,7 +450,7 @@ export const TopographicBasin3D: React.FC<TopographicBasin3DProps> = ({ onSelect
         const hit = getRaycastHit(e);
         if (hit) {
           setSelectedCell(hit.cell);
-          onSelectWard?.(hit.cell.wardNumber);
+          onSelectWardRef.current?.(hit.cell.wardNumber);
         }
       }
     };
@@ -484,7 +503,7 @@ export const TopographicBasin3D: React.FC<TopographicBasin3DProps> = ({ onSelect
         halo.rotation.y += 0.02;
 
         // Scale beacon slightly if hovered
-        const isHovered = hoveredCell?.id === cell.id;
+        const isHovered = hoveredCellIdRef.current === cell.id;
         const targetScale = isHovered ? 1.35 : 1.0;
         mesh.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), 0.15);
       });
@@ -507,12 +526,13 @@ export const TopographicBasin3D: React.FC<TopographicBasin3DProps> = ({ onSelect
       });
 
       // Target Highlight Ring Rotation & Positioning
-      if (targetHighlightRef.current && selectedCell) {
-        const selMesh = beaconMeshesRef.current.find((b) => b.cell.id === selectedCell.id);
+      const activeSelCell = selectedCellRef.current;
+      if (targetHighlightRef.current && activeSelCell) {
+        const selMesh = beaconMeshesRef.current.find((b) => b.cell.id === activeSelCell.id);
         if (selMesh) {
           targetHighlightRef.current.position.set(
             selMesh.mesh.position.x,
-            selectedCell.elevation * 1.8 + 0.1,
+            activeSelCell.elevation * 1.8 + 0.1,
             selMesh.mesh.position.z
           );
           targetHighlightRef.current.rotation.z += 0.015;
@@ -553,7 +573,7 @@ export const TopographicBasin3D: React.FC<TopographicBasin3DProps> = ({ onSelect
       waterGeo.dispose();
       waterMat.dispose();
     };
-  }, []);
+  }, [getCellColorHex]);
 
   // Update colors whenever viewMode or flood stage changes
   useEffect(() => {
@@ -807,7 +827,7 @@ export const TopographicBasin3D: React.FC<TopographicBasin3DProps> = ({ onSelect
           <div
             style={{
               position: "absolute",
-              left: `${Math.min(tooltipPos.x, (containerRef.current?.clientWidth || 600) - 220)}px`,
+              left: `${Math.min(tooltipPos.x, containerWidth - 220)}px`,
               top: `${Math.max(10, tooltipPos.y - 120)}px`,
             }}
             className="pointer-events-none z-30 p-2.5 rounded-lg bg-slate-900/95 border border-cyan-500/50 shadow-2xl backdrop-blur-md font-mono text-xs text-slate-200 space-y-1 w-52 animate-fadeIn"

@@ -1,0 +1,51 @@
+# JALNETRA — Declarative Render Web Service Blueprint (Pre-Provisioning Config)
+# NOTE: Creating this file in source control does NOT provision cloud resources or incur charges.
+# Apply only when production infrastructure provisioning and secret injection are explicitly authorized.
+
+services:
+  - type: web
+    name: jalnetra-demo
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/v1/health?strict=true
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JALNETRA_PUBLIC_REGISTRATION_ENABLED
+        value: "false"
+      - key: JALNETRA_DB_SSL_REJECT_UNAUTHORIZED
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: JALNETRA_SESSION_SECRET
+        sync: false
+      - key: JALNETRA_RATE_LIMIT_KEY
+        sync: false
+      - key: JALNETRA_AUDIT_HASH_KEY
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: TELEMETRY_INGESTION_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: JALNETRA_EMAIL_FROM
+        sync: false
+      - key: JALNETRA_TRUSTED_PROXY_CIDRS
+        sync: false
+      - key: JALNETRA_OPERATOR_CREDENTIALS_JSON
+        sync: false
+      - key: NODE_EXTRA_CA_CERTS
+        sync: false
+      # Optional temporary secret during zero-downtime key rotation only:
+      # - key: JALNETRA_PREVIOUS_SESSION_SECRET
+      #   sync: false

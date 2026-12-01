@@ -1,5 +1,4 @@
-import { getPrismaClient, isDatabaseConnected, getPgPool } from "@/lib/db";
-import { IOT_SENSOR_NODES } from "@/lib/data/sensorNodesData";
+import { isDatabaseConnected, getPgPool } from "@/lib/db";
 import { SensorNode } from "@/lib/types";
 
 export interface TelemetryPayload {
@@ -22,7 +21,10 @@ export interface TelemetryPayload {
 
 export interface IngestionResult {
   success: boolean;
-  status: "INGESTED" | "REJECTED_QC" | "FLAGGED_ANOMALY";
+  persisted: boolean;
+  dbUnavailable?: boolean;
+  persistenceStatus: "SAVED_TO_POSTGRESQL" | "SENSOR_NODE_NOT_REGISTERED" | "PERSISTENCE_UNAVAILABLE" | "REJECTED";
+  status: "INGESTED" | "REJECTED_QC" | "FLAGGED_ANOMALY" | "PERSISTENCE_UNAVAILABLE";
   receiptId: string;
   sensorId: string;
   processedAt: string;
@@ -33,7 +35,7 @@ export interface IngestionResult {
 // In-memory operational ring buffer for ultra-low latency edge lookups
 const inMemoryLatestObservations: Record<
   string,
-  Record<string, any> & {
+  Record<string, unknown> & {
     waterLevelM?: number;
     dischargeCumec?: number;
     tankLevelM?: number;
@@ -52,6 +54,8 @@ export async function ingestTelemetry(payload: TelemetryPayload): Promise<Ingest
   if (!sensorId || value === undefined || isNaN(value)) {
     return {
       success: false,
+      persisted: false,
+      persistenceStatus: "REJECTED",
       status: "REJECTED_QC",
       receiptId,
       sensorId: sensorId || "UNKNOWN",
@@ -82,6 +86,8 @@ export async function ingestTelemetry(payload: TelemetryPayload): Promise<Ingest
   if (isPhysicalAnomaly) {
     return {
       success: false,
+      persisted: false,
+      persistenceStatus: "REJECTED",
       status: "REJECTED_QC",
       receiptId,
       sensorId,
@@ -91,7 +97,49 @@ export async function ingestTelemetry(payload: TelemetryPayload): Promise<Ingest
     };
   }
 
-  // Update in-memory cache
+  // Require live PostgreSQL pool before reporting persistence; fail closed with 503 if unavailable
+  const pool = getPgPool();
+  if (!isDatabaseConnected() || !pool) {
+    return {
+      success: false,
+      persisted: false,
+      dbUnavailable: true,
+      persistenceStatus: "PERSISTENCE_UNAVAILABLE",
+      status: "PERSISTENCE_UNAVAILABLE",
+      receiptId,
+      sensorId,
+      processedAt,
+      qualityCheck: qcStatus,
+      message: "PostgreSQL database is unavailable; telemetry observation cannot persist.",
+    };
+  }
+
+  const dbWrite = await persistObservationToDatabase({
+    sensorId,
+    metric,
+    value,
+    batteryPct,
+    qualityFlag: qualityFlag || "GOOD",
+    rawPayload: payload.rawPayload,
+    processedAt,
+  });
+
+  if (dbWrite.dbError) {
+    return {
+      success: false,
+      persisted: false,
+      dbUnavailable: true,
+      persistenceStatus: "PERSISTENCE_UNAVAILABLE",
+      status: "PERSISTENCE_UNAVAILABLE",
+      receiptId,
+      sensorId,
+      processedAt,
+      qualityCheck: qcStatus,
+      message: "PostgreSQL error prevented telemetry observation persistence.",
+    };
+  }
+
+  // Update in-memory edge cache only after DB verification succeeded
   if (!inMemoryLatestObservations[sensorId]) {
     inMemoryLatestObservations[sensorId] = {
       lastUpdated: processedAt,
@@ -102,29 +150,18 @@ export async function ingestTelemetry(payload: TelemetryPayload): Promise<Ingest
   inMemoryLatestObservations[sensorId].lastUpdated = processedAt;
   inMemoryLatestObservations[sensorId].qualityFlag = qualityFlag || "GOOD";
 
-  // Asynchronous persistent database write (PostgreSQL)
-  if (isDatabaseConnected()) {
-    persistObservationToDatabase({
-      sensorId,
-      metric,
-      value,
-      batteryPct,
-      qualityFlag: qualityFlag || "GOOD",
-      rawPayload: payload.rawPayload,
-      processedAt,
-    }).catch((err) => {
-      console.warn(`[JalNetra Telemetry] Background persistence warning for sensor ${sensorId}:`, err);
-    });
-  }
-
   return {
     success: true,
+    persisted: dbWrite.persisted,
+    persistenceStatus: dbWrite.persisted ? "SAVED_TO_POSTGRESQL" : "SENSOR_NODE_NOT_REGISTERED",
     status: "INGESTED",
     receiptId,
     sensorId,
     processedAt,
     qualityCheck: qcStatus,
-    message: `Telemetry metric ${metric} successfully accepted and routed to digital twin live telemetry stream.`,
+    message: dbWrite.persisted
+      ? `Telemetry metric ${metric} persisted to PostgreSQL sensor_observations.`
+      : `Telemetry metric ${metric} accepted for unregistered key '${sensorId}'; no DB sensor_nodes match.`,
   };
 }
 
@@ -136,9 +173,9 @@ async function persistObservationToDatabase(params: {
   qualityFlag: string;
   rawPayload?: Record<string, unknown>;
   processedAt: string;
-}): Promise<void> {
+}): Promise<{ persisted: boolean; dbError: boolean }> {
   const pool = getPgPool();
-  if (!pool) return;
+  if (!pool) return { persisted: false, dbError: true };
 
   try {
     const nodeRes = await pool.query(
@@ -147,37 +184,41 @@ async function persistObservationToDatabase(params: {
     );
     const nodeId = nodeRes.rows[0]?.id;
 
-    if (nodeId) {
-      const waterLevel = params.metric === "waterLevelM" ? params.value : null;
-      const discharge = params.metric === "dischargeCumec" ? params.value : null;
-
-      await pool.query(
-        `INSERT INTO sensor_observations (sensor_id, recorded_at, water_level_m, discharge_rate_cumec, quality_flag, raw_payload)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          nodeId,
-          params.processedAt,
-          waterLevel,
-          discharge,
-          params.qualityFlag,
-          JSON.stringify(params.rawPayload || {}),
-        ]
-      );
-
-      if (params.metric === "waterLevelM") {
-        await pool.query(
-          "UPDATE sensor_nodes SET last_water_level_m = $1, last_ping_at = $2 WHERE id = $3",
-          [params.value, params.processedAt, nodeId]
-        );
-      } else if (params.metric === "dischargeCumec") {
-        await pool.query(
-          "UPDATE sensor_nodes SET last_discharge_cumec = $1, last_ping_at = $2 WHERE id = $3",
-          [params.value, params.processedAt, nodeId]
-        );
-      }
+    if (!nodeId) {
+      return { persisted: false, dbError: false };
     }
+
+    const waterLevel = params.metric === "waterLevelM" ? params.value : null;
+    const discharge = params.metric === "dischargeCumec" ? params.value : null;
+
+    await pool.query(
+      `INSERT INTO sensor_observations (sensor_id, recorded_at, water_level_m, discharge_rate_cumec, quality_flag, raw_payload)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        nodeId,
+        params.processedAt,
+        waterLevel,
+        discharge,
+        params.qualityFlag,
+        JSON.stringify(params.rawPayload || {}),
+      ]
+    );
+
+    if (params.metric === "waterLevelM") {
+      await pool.query(
+        "UPDATE sensor_nodes SET last_water_level_m = $1, last_ping_at = $2 WHERE id = $3",
+        [params.value, params.processedAt, nodeId]
+      );
+    } else if (params.metric === "dischargeCumec") {
+      await pool.query(
+        "UPDATE sensor_nodes SET last_discharge_cumec = $1, last_ping_at = $2 WHERE id = $3",
+        [params.value, params.processedAt, nodeId]
+      );
+    }
+    return { persisted: true, dbError: false };
   } catch (err) {
     console.warn("[JalNetra Telemetry] Error writing observation to database:", err);
+    return { persisted: false, dbError: true };
   }
 }
 

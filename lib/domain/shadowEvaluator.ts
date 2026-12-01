@@ -109,13 +109,14 @@ export function evaluateShadowExecution(params: {
       comparison: record,
       surrogateResult: surrogateRes,
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     // Zero-impact failure isolation
-    console.warn("[Shadow Evaluator] Isolated shadow failure:", err?.message);
+    const errMessage = err instanceof Error ? err.message : "Unknown error";
+    console.warn("[Shadow Evaluator] Isolated shadow failure:", errMessage);
     surrogateTelemetry.recordShadowFailure();
     return {
       executed: false,
-      reason: `SHADOW_EXCEPTION: ${err?.message || "Unknown error"}`,
+      reason: `SHADOW_EXCEPTION: ${errMessage}`,
     };
   }
 }

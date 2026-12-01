@@ -3,21 +3,26 @@ import assert from "node:assert/strict";
 import pg from "pg";
 
 const BASE_URL = process.env.TEST_APP_URL || "http://localhost:3000";
-const DB_URL = process.env.DATABASE_URL || "postgresql://jalnetra_app:JalNetra2026PostgresSecure%21@db.mmnwbougzgmcootdggqv.supabase.co:5432/postgres";
+const DB_URL = process.env.DATABASE_URL || "";
 
 test("JALNETRA Phase 14 — Domain Persistence Cutover & API Source-of-Truth Certification", async (t) => {
   let isDbConnected = false;
   let client = null;
   try {
+    if (!DB_URL) throw new Error("DATABASE_URL not configured");
+    const isLocalDb =
+      DB_URL.includes("localhost") ||
+      DB_URL.includes("127.0.0.1") ||
+      DB_URL.includes("sslmode=disable");
     const c = new pg.Client({
       connectionString: DB_URL,
-      ssl: { rejectUnauthorized: false },
+      ssl: isLocalDb ? false : { rejectUnauthorized: false },
       connectionTimeoutMillis: 3000,
     });
     await c.connect();
     isDbConnected = true;
     client = c;
-  } catch (err) {
+  } catch {
     console.warn("[Phase 14 Test] Direct PostgreSQL TCP connection skipped/timed out; proceeding with service-layer verification");
   }
 

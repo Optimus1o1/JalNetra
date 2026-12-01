@@ -155,7 +155,13 @@ export const ModelLabSection: React.FC = () => {
         body: JSON.stringify(parsed),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          data.error ||
+            "Incident Commander (lvl3) operator sign-in is required to deploy a custom champion model."
+        );
+      }
       if (!res.ok || data.error) {
         throw new Error(data.error || "Failed to register custom model.");
       }

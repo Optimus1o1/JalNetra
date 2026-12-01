@@ -83,7 +83,15 @@ export async function executeAndLogSimulation(
   return { result, runId };
 }
 
-export async function getRecentSimulationRuns(limit = 5): Promise<any[]> {
+export interface RecentSimulationRunRow {
+  id: string;
+  scenario_name: string;
+  created_at: Date | string | null;
+  inputs: unknown;
+  outcomes: unknown;
+}
+
+export async function getRecentSimulationRuns(limit = 5): Promise<RecentSimulationRunRow[]> {
   const pool = getPgPool();
   if (pool) {
     try {

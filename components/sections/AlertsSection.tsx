@@ -12,9 +12,11 @@ export const AlertsSection: React.FC = () => {
   const [alerts, setAlerts] = useState<AlertItem[]>(INITIAL_ALERTS);
   const [filterSeverity, setFilterSeverity] = useState<string>("all");
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
+  const [ackError, setAckError] = useState<string | null>(null);
 
   const handleAcknowledge = async (alertId: string) => {
     setAcknowledgingId(alertId);
+    setAckError(null);
     try {
       const res = await fetch("/api/v1/alerts", {
         method: "POST",
@@ -25,27 +27,23 @@ export const AlertsSection: React.FC = () => {
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.updatedAlert) {
         setAlerts((prev) =>
           prev.map((a) => (a.id === alertId ? data.updatedAlert : a))
         );
+      } else if (res.status === 401 || res.status === 403) {
+        setAckError(
+          data?.error ||
+            "Municipal operator clearance (lvl2+) is required to acknowledge emergency alerts."
+        );
       } else {
-        throw new Error("Alert response non-200");
+        setAckError(
+          data?.error || `Failed to acknowledge alert (HTTP ${res.status}).`
+        );
       }
     } catch {
-      setAlerts((prev) =>
-        prev.map((a) =>
-          a.id === alertId
-            ? {
-                ...a,
-                status: "acknowledged",
-                acknowledgedBy: "KMC Central Disaster Control Desk",
-                acknowledgedAt: new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" }) + " IST",
-              }
-            : a
-        )
-      );
+      setAckError("Network error while communicating with incident triage API.");
     } finally {
       setAcknowledgingId(null);
     }
@@ -94,6 +92,20 @@ export const AlertsSection: React.FC = () => {
       </div>
 
       {/* Alerts Grid */}
+      {ackError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-mono text-rose-200 flex items-center justify-between gap-3"
+        >
+          <span>{ackError}</span>
+          <a
+            href="/login"
+            className="text-cyan-300 underline hover:text-cyan-200 shrink-0"
+          >
+            Operator Sign In
+          </a>
+        </div>
+      )}
       <div className="space-y-4">
         {filteredAlerts.map((alert) => {
           const isCritical = alert.severity === "critical";

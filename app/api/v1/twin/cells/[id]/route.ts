@@ -17,6 +17,8 @@ export async function GET(
 
   return NextResponse.json({
     status: "success",
+    operationalMode: evaluation.operationalMode,
+    dataSource: evaluation.dataSource,
     cellId: evaluation.cell.id,
     wardNumber: evaluation.cell.wardNumber,
     riskScore: evaluation.compositeRiskScore,

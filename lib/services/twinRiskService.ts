@@ -1,6 +1,8 @@
 import { PILOT_GRID_CELLS } from "@/lib/data/pilotRegionData";
 import { GridCell, ShapFactor } from "@/lib/types";
-import { getPrismaClient, isDatabaseConnected } from "@/lib/db";
+import { getPrismaClient, isDatabaseConnected, type OperationalMode } from "@/lib/db";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CellRiskEvaluation {
   cell: GridCell;
@@ -11,6 +13,8 @@ export interface CellRiskEvaluation {
   shapFactors: ShapFactor[];
   primaryDriver: string;
   recommendedIntervention: string;
+  operationalMode: OperationalMode;
+  dataSource: "POSTGRESQL_POSTGIS" | "IN_MEMORY_CALIBRATED_FALLBACK";
 }
 
 export function computeTreeShapAttribution(cell: GridCell): ShapFactor[] {
@@ -58,6 +62,8 @@ export function computeTreeShapAttribution(cell: GridCell): ShapFactor[] {
 export async function getWardCellById(idOrNumber: string | number): Promise<CellRiskEvaluation | null> {
   const prisma = getPrismaClient();
   let baseCell: GridCell | undefined;
+  let operationalMode: OperationalMode = "FALLBACK_MODE";
+  let dataSource: "POSTGRESQL_POSTGIS" | "IN_MEMORY_CALIBRATED_FALLBACK" = "IN_MEMORY_CALIBRATED_FALLBACK";
 
   const candidate = PILOT_GRID_CELLS.find(
     (c) => c.id === idOrNumber || String(c.wardNumber) === String(idOrNumber)
@@ -65,29 +71,37 @@ export async function getWardCellById(idOrNumber: string | number): Promise<Cell
 
   if (isDatabaseConnected() && prisma) {
     try {
-      const wardNum = typeof idOrNumber === "string" ? parseInt(idOrNumber.replace(/\D/g, ""), 10) : idOrNumber;
-      const wardModel = (prisma as any).wards || (prisma as any).ward;
-      const dbWard = await wardModel?.findFirst({
-        where: {
-          OR: [
-            { id: String(idOrNumber) },
-            ...(isNaN(wardNum) ? [] : [{ wardNumber: wardNum }]),
-          ],
-        },
-      });
+      const rawId = String(idOrNumber);
+      const parsedWardNum = typeof idOrNumber === "string" ? parseInt(rawId.replace(/\D/g, ""), 10) : idOrNumber;
+      const orClauses: Array<{ id?: string; ward_number?: number }> = [];
+      if (UUID_REGEX.test(rawId)) {
+        orClauses.push({ id: rawId });
+      }
+      if (Number.isInteger(parsedWardNum) && !Number.isNaN(parsedWardNum)) {
+        orClauses.push({ ward_number: parsedWardNum });
+      }
+
+      const dbWard =
+        orClauses.length > 0
+          ? await prisma.wards.findFirst({
+              where: { OR: orClauses },
+            })
+          : null;
 
       if (dbWard && candidate) {
+        operationalMode = "DATABASE_MODE";
+        dataSource = "POSTGRESQL_POSTGIS";
         baseCell = {
           ...candidate,
-          wardName: dbWard.ward_name ?? dbWard.wardName ?? candidate.wardName,
+          wardName: dbWard.ward_name ?? candidate.wardName,
           borough: dbWard.borough ?? candidate.borough,
-          elevation: dbWard.elevation_baseline_m ?? dbWard.elevationBaselineM ?? candidate.elevation,
-          imperviousness: dbWard.imperviousness_pct ?? dbWard.imperviousnessPct ?? candidate.imperviousness,
-          populationDensity: Math.round((dbWard.population ?? (candidate.populationDensity * 2.4)) / 2.4),
+          elevation: dbWard.elevation_baseline_m ?? candidate.elevation,
+          imperviousness: dbWard.imperviousness_pct ?? candidate.imperviousness,
+          populationDensity: Math.round((dbWard.population ?? candidate.populationDensity * 2.4) / 2.4),
         };
       }
     } catch (err) {
-      console.warn("[TwinRiskService] Ward lookup fallback to operational memory.", err);
+      console.warn("[TwinRiskService] Ward lookup failed:", err);
     }
   }
 
@@ -116,6 +130,8 @@ export async function getWardCellById(idOrNumber: string | number): Promise<Cell
       updatedCell.riskScore >= 0.75
         ? "Deploy mobile heavy-duty diesel turbines & activate upstream sluice bypass gates."
         : "Maintain standard municipal sump desilting schedule and monitor GPM nowcast.",
+    operationalMode,
+    dataSource,
   };
 }
 

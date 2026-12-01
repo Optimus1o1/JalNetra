@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000";
-const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "jn_telemetry_edge_secure_2026";
+const TELEMETRY_KEY = process.env.TELEMETRY_INGESTION_KEY || "";
 const INGEST_HEADERS = {
   "Content-Type": "application/json",
   "Authorization": `Bearer ${TELEMETRY_KEY}`,
@@ -109,10 +109,33 @@ describe("JalNetra Global v2.0 — Production Backend Services & APIs", () => {
       assert.ok(critical.alertCode);
     });
 
-    it("Dispatches actionable tactical protocol on emergency alert acknowledgement", async () => {
-      const res = await fetch(`${BASE_URL}/api/v1/alerts`, {
+    it("Rejects unauthenticated POST and dispatches actionable tactical protocol on authenticated operator acknowledgement", async () => {
+      const unauthRes = await fetch(`${BASE_URL}/api/v1/alerts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ alertId: "JAL-CRIT-W66", action: "ACKNOWLEDGE" }),
+      });
+      assert.equal(unauthRes.status, 401);
+
+      const loginRes = await fetch(`${BASE_URL}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callSign: process.env.TEST_OPERATOR_CALLSIGN,
+          passcode: process.env.TEST_OPERATOR_PASSCODE,
+          clearance: process.env.TEST_OPERATOR_CLEARANCE || "lvl3",
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const cookieMatch = (loginRes.headers.get("set-cookie") || "").match(/jalnetra_session=([^;]+)/);
+      assert.ok(cookieMatch, "Expected operator session cookie");
+
+      const res = await fetch(`${BASE_URL}/api/v1/alerts`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `jalnetra_session=${cookieMatch[1]}`,
+        },
         body: JSON.stringify({ alertId: "JAL-CRIT-W66", action: "ACKNOWLEDGE", operatorNotes: "Topsia duty engineer acknowledging" }),
       });
       assert.equal(res.status, 200);

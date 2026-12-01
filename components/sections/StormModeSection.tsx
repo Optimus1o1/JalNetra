@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { GlassCard } from "../ui/GlassCard";
 import { Button } from "../ui/Button";
 import { Badge } from "../ui/Badge";
@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Clock,
   Layers,
-  ArrowRight,
 } from "lucide-react";
 
 interface StormModeSectionProps {
@@ -92,7 +91,7 @@ export const StormModeSection: React.FC<StormModeSectionProps> = ({
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
-              <strong>COORDINATED DRAWDOWN SIMULATED:</strong> 42.4 ML capacity primed across 24 pilot catchments. Peak drainage load reduced by 34.6% at Palmer's Bridge Outfall.
+              <strong>COORDINATED DRAWDOWN SIMULATED:</strong> 42.4 ML capacity primed across 24 pilot catchments. Peak drainage load reduced by 34.6% at Palmer&apos;s Bridge Outfall.
             </span>
           </div>
           <Badge variant="emerald" className="text-[10px]">SUCCESS</Badge>
@@ -119,7 +118,7 @@ export const StormModeSection: React.FC<StormModeSectionProps> = ({
           </div>
           <div className="text-2xl font-bold font-mono text-amber-400">-34.6%</div>
           <p className="text-xs text-slate-400">
-            Peak discharge reduction heading into Palmer's Bridge, Ballygunge, and Dhapa pumping stations during high tide lock.
+            Peak discharge reduction heading into Palmer&apos;s Bridge, Ballygunge, and Dhapa pumping stations during high tide lock.
           </p>
         </GlassCard>
 

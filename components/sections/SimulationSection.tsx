@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { runSimulationScenario } from "@/lib/simulationEngine";
 import { SimulationScenarioRequest, SimulationScenarioResult } from "@/lib/types";
 import {
@@ -172,11 +172,16 @@ export const SimulationSection: React.FC<SimulationSectionProps> = ({
     }
   };
 
+  const handleRunSimulationRef = useRef(handleRunSimulation);
+  useEffect(() => {
+    handleRunSimulationRef.current = handleRunSimulation;
+  });
+
   // Optional live auto-compute debounce
   useEffect(() => {
     if (!autoCompute || !hasUnsavedChanges) return;
     const timer = setTimeout(() => {
-      handleRunSimulation();
+      void handleRunSimulationRef.current();
     }, 500);
     return () => clearTimeout(timer);
   }, [

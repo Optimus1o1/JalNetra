@@ -11,6 +11,11 @@ interface Hydrograph3DProps {
   className?: string;
 }
 
+const SLICE_X_POSITIONS = [-12, -9, -6, -3, 0, 3, 6, 9, 12];
+const SLICE_LABELS = ["-12h", "-9h", "-6h", "-3h", "T_0 NOW", "+3h", "+6h", "+9h", "+12h"];
+const SLICE_STAGES = [1.2, 1.35, 1.7, 2.1, 2.45, 2.92, 3.1, 2.55, 1.85];
+const SLICE_RAIN = [15, 22, 35, 48, 52, 58, 64, 38, 18];
+
 export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
   scrubIndex = 4,
   onSelectScrubIndex,
@@ -18,8 +23,11 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
   className = "",
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const scrubIndexRef = useRef<number>(scrubIndex);
   const onSelectScrubIndexRef = useRef(onSelectScrubIndex);
-  onSelectScrubIndexRef.current = onSelectScrubIndex;
+  useEffect(() => {
+    onSelectScrubIndexRef.current = onSelectScrubIndex;
+  }, [onSelectScrubIndex]);
   const [autoRotate, setAutoRotate] = useState(false);
   const [activeCameraView, setActiveCameraView] = useState<"iso" | "front" | "top">("iso");
   const [hoveredData, setHoveredData] = useState<{
@@ -33,12 +41,6 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
   const timeCursorGroupRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
-
-  // Time slice reference mapping: index 0..8 -> X coordinate (-12 to +12)
-  const sliceXPositions = [-12, -9, -6, -3, 0, 3, 6, 9, 12];
-  const sliceLabels = ["-12h", "-9h", "-6h", "-3h", "T_0 NOW", "+3h", "+6h", "+9h", "+12h"];
-  const sliceStages = [1.2, 1.35, 1.7, 2.1, 2.45, 2.92, 3.1, 2.55, 1.85];
-  const sliceRain = [15, 22, 35, 48, 52, 58, 64, 38, 18];
 
   useEffect(() => {
     const container = mountRef.current;
@@ -338,9 +340,10 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
     cursorGroup.add(cursorNode);
 
     // Position initial cursor at scrubIndex
-    const initialX = sliceXPositions[scrubIndex] ?? 0;
+    const initialIdx = scrubIndexRef.current;
+    const initialX = SLICE_X_POSITIONS[initialIdx] ?? 0;
     cursorGroup.position.set(initialX, 0, 0);
-    cursorNode.position.set(0, sliceStages[scrubIndex] ?? 2.45, 0);
+    cursorNode.position.set(0, SLICE_STAGES[initialIdx] ?? 2.45, 0);
     timeCursorGroupRef.current = cursorGroup;
     scene.add(cursorGroup);
 
@@ -378,7 +381,7 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
       if (raycaster.ray.intersectPlane(plane, hit)) {
         let closestIdx = 0;
         let minDist = 999;
-        sliceXPositions.forEach((sx, idx) => {
+        SLICE_X_POSITIONS.forEach((sx, idx) => {
           const d = Math.abs(hit.x - sx);
           if (d < minDist) {
             minDist = d;
@@ -412,7 +415,7 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
           const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
           const hit = new THREE.Vector3();
           if (raycaster.ray.intersectPlane(plane, hit)) {
-            const nearSlice = sliceXPositions.some((sx) => Math.abs(hit.x - sx) < 1.8);
+            const nearSlice = SLICE_X_POSITIONS.some((sx) => Math.abs(hit.x - sx) < 1.8);
             domEl.style.cursor = nearSlice ? "pointer" : "grab";
           }
         }
@@ -546,9 +549,10 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
 
   // Synchronize 3D Time Cursor whenever scrubIndex changes
   useEffect(() => {
+    scrubIndexRef.current = scrubIndex;
     if (!timeCursorGroupRef.current) return;
-    const targetX = sliceXPositions[scrubIndex] ?? 0;
-    const targetY = sliceStages[scrubIndex] ?? 2.45;
+    const targetX = SLICE_X_POSITIONS[scrubIndex] ?? 0;
+    const targetY = SLICE_STAGES[scrubIndex] ?? 2.45;
 
     timeCursorGroupRef.current.position.x = targetX;
     const node = timeCursorGroupRef.current.children[2];
@@ -557,15 +561,15 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
     }
 
     setHoveredData({
-      timeLabel: sliceLabels[scrubIndex],
-      stageM: sliceStages[scrubIndex],
-      qpeMm: sliceRain[scrubIndex],
+      timeLabel: SLICE_LABELS[scrubIndex],
+      stageM: SLICE_STAGES[scrubIndex],
+      qpeMm: SLICE_RAIN[scrubIndex],
       status:
-        sliceStages[scrubIndex] >= 2.8
+        SLICE_STAGES[scrubIndex] >= 2.8
           ? "CRITICAL BREACH"
-          : sliceStages[scrubIndex] >= 2.0
-          ? "SURGE ALERT"
-          : "NOMINAL",
+          : SLICE_STAGES[scrubIndex] >= 2.0
+            ? "SURGE ALERT"
+            : "NOMINAL",
     });
   }, [scrubIndex]);
 
@@ -603,9 +607,8 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
             <span className="text-slate-500">•</span>
             <span className="text-slate-400">STAGE:</span>
             <span
-              className={`font-bold ${
-                hoveredData.stageM >= 2.8 ? "text-rose-400" : "text-sky-400"
-              }`}
+              className={`font-bold ${hoveredData.stageM >= 2.8 ? "text-rose-400" : "text-sky-400"
+                }`}
             >
               +{hoveredData.stageM.toFixed(2)}m
             </span>
@@ -626,27 +629,24 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
       <div className="absolute bottom-2 right-2 flex items-center gap-1 bg-[#080d16]/90 border border-[#1c2638] p-1 rounded-xs text-[9px] font-mono z-10">
         <button
           onClick={() => setCameraPreset("iso")}
-          className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${
-            activeCameraView === "iso" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
-          }`}
+          className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${activeCameraView === "iso" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
+            }`}
           title="Isometric View"
         >
           ISO
         </button>
         <button
           onClick={() => setCameraPreset("front")}
-          className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${
-            activeCameraView === "front" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
-          }`}
+          className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${activeCameraView === "front" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
+            }`}
           title="Front Elevation"
         >
           FRONT
         </button>
         <button
           onClick={() => setCameraPreset("top")}
-          className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${
-            activeCameraView === "top" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
-          }`}
+          className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${activeCameraView === "top" ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
+            }`}
           title="Top Plan View"
         >
           TOP
@@ -654,9 +654,8 @@ export const Hydrograph3D: React.FC<Hydrograph3DProps> = ({
         <div className="w-px h-3 bg-slate-700 mx-0.5" />
         <button
           onClick={() => setAutoRotate(!autoRotate)}
-          className={`px-1.5 py-0.5 rounded-xs flex items-center gap-1 transition-colors cursor-pointer ${
-            autoRotate ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
-          }`}
+          className={`px-1.5 py-0.5 rounded-xs flex items-center gap-1 transition-colors cursor-pointer ${autoRotate ? "bg-sky-500/20 text-sky-300 border border-sky-500/40" : "text-slate-400 hover:text-slate-200"
+            }`}
           title="Toggle Auto Rotation"
         >
           <RotateCw className="w-2.5 h-2.5" />

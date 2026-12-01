@@ -127,7 +127,7 @@ describe("JalNetra Global — Digital Twin System Test Suite", () => {
       assert.ok(data.mitigatedWardsCount >= 0);
     });
 
-    it("GET & POST /api/v1/alerts handles incident acknowledgement", async () => {
+    it("GET & POST /api/v1/alerts enforces operator auth and handles incident acknowledgement", async () => {
       const listRes = await fetch(`${BASE_URL}/api/v1/alerts`);
       assert.equal(listRes.status, 200);
       const listData = await listRes.json();
@@ -135,9 +135,32 @@ describe("JalNetra Global — Digital Twin System Test Suite", () => {
       assert.ok(listData.alerts.length > 0);
 
       const targetId = listData.alerts[0].id;
-      const ackRes = await fetch(`${BASE_URL}/api/v1/alerts`, {
+      const unauthAck = await fetch(`${BASE_URL}/api/v1/alerts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ alertId: targetId, action: "ACKNOWLEDGE", operatorNotes: "Testing dispatch" }),
+      });
+      assert.equal(unauthAck.status, 401);
+
+      const loginRes = await fetch(`${BASE_URL}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callSign: process.env.TEST_OPERATOR_CALLSIGN,
+          passcode: process.env.TEST_OPERATOR_PASSCODE,
+          clearance: process.env.TEST_OPERATOR_CLEARANCE || "lvl3",
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const cookieMatch = (loginRes.headers.get("set-cookie") || "").match(/jalnetra_session=([^;]+)/);
+      assert.ok(cookieMatch, "Expected operator session cookie");
+
+      const ackRes = await fetch(`${BASE_URL}/api/v1/alerts`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `jalnetra_session=${cookieMatch[1]}`,
+        },
         body: JSON.stringify({ alertId: targetId, action: "ACKNOWLEDGE", operatorNotes: "Testing dispatch" }),
       });
       assert.equal(ackRes.status, 200);
@@ -147,12 +170,13 @@ describe("JalNetra Global — Digital Twin System Test Suite", () => {
     });
 
     it("POST /api/v1/sensors/observations accepts valid IoT telemetry and rejects anomalies", async () => {
+      const telemetryKey = process.env.TELEMETRY_INGESTION_KEY || "";
       // 1. Valid telemetry with Bearer Auth
       const goodRes = await fetch(`${BASE_URL}/api/v1/sensors/observations`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": "Bearer jn_telemetry_edge_secure_2026",
+          "Authorization": `Bearer ${telemetryKey}`,
           "x-test-env": "true",
         },
         body: JSON.stringify({
@@ -173,7 +197,7 @@ describe("JalNetra Global — Digital Twin System Test Suite", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": "Bearer jn_telemetry_edge_secure_2026",
+          "Authorization": `Bearer ${telemetryKey}`,
           "x-test-env": "true",
         },
         body: JSON.stringify({

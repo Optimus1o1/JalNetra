@@ -22,7 +22,7 @@ export const VolumetricRadar3D: React.FC = () => {
 
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReducedMotion) {
-      setSweepActive(false);
+      requestAnimationFrame(() => setSweepActive(false));
     }
 
     const width = container.clientWidth || 600;

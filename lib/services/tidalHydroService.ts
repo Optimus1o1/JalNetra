@@ -1,4 +1,4 @@
-import { getPrismaClient, isDatabaseConnected } from "@/lib/db";
+import { getPrismaClient, isDatabaseConnected, type OperationalMode } from "@/lib/db";
 
 export interface TidalHydroState {
   stationName: string;
@@ -12,6 +12,8 @@ export interface TidalHydroState {
   gate04Status: "LOCKED_PREVENT_BACKFLOW" | "OPEN_GRAVITY_OUTFLOW";
   gate07Status: "LOCKED_PREVENT_BACKFLOW" | "OPEN_GRAVITY_OUTFLOW";
   warningMessage: string;
+  operationalMode: OperationalMode;
+  dataSource: "POSTGRESQL_POSTGIS" | "IN_MEMORY_CALIBRATED_FALLBACK";
 }
 
 export async function getTidalHydrodynamics(): Promise<TidalHydroState> {
@@ -19,17 +21,20 @@ export async function getTidalHydrodynamics(): Promise<TidalHydroState> {
   let baseStage = 5.42;
   let surgeAnomaly = 0.45;
   let minutesToHighTide = 160;
+  let operationalMode: OperationalMode = "FALLBACK_MODE";
+  let dataSource: "POSTGRESQL_POSTGIS" | "IN_MEMORY_CALIBRATED_FALLBACK" = "IN_MEMORY_CALIBRATED_FALLBACK";
 
   if (isDatabaseConnected() && prisma) {
     try {
-      const tideModel = (prisma as any).hooghly_tide_records || (prisma as any).hooghlyTideRecord;
-      const latestRecord = await tideModel?.findFirst({
+      const latestRecord = await prisma.hooghly_tide_records.findFirst({
         orderBy: { recorded_at: "desc" },
       });
       if (latestRecord) {
-        baseStage = latestRecord.stage_m_msl ?? latestRecord.stageMmsl ?? baseStage;
-        surgeAnomaly = latestRecord.surge_anomaly_m ?? latestRecord.surgeAnomalyM ?? surgeAnomaly;
-        minutesToHighTide = latestRecord.minutes_to_high_tide ?? latestRecord.minutesToHighTide ?? minutesToHighTide;
+        baseStage = latestRecord.stage_m_msl ?? baseStage;
+        surgeAnomaly = latestRecord.surge_anomaly_m ?? surgeAnomaly;
+        minutesToHighTide = latestRecord.minutes_to_high_tide ?? minutesToHighTide;
+        operationalMode = "DATABASE_MODE";
+        dataSource = "POSTGRESQL_POSTGIS";
       }
     } catch (err) {
       console.warn("[TidalHydroService] Database lookup failed, using calibrated hydrodynamics.", err);
@@ -53,5 +58,7 @@ export async function getTidalHydrodynamics(): Promise<TidalHydroState> {
     warningMessage: sluiceInterlockActive
       ? "CRITICAL: Hooghly stage (+5.42m MSL) exceeds city canal gravity gradient. Sluice Gates 01/04/07 locked."
       : "NORMAL: Gravity outflow active toward Hooghly estuary.",
+    operationalMode,
+    dataSource,
   };
 }

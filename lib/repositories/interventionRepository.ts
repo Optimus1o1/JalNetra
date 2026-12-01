@@ -86,7 +86,22 @@ export const FALLBACK_INTERVENTIONS: InterventionOption[] = [
   },
 ];
 
-function mapRowToIntervention(row: any): InterventionOption {
+interface InterventionDbRow {
+  intervention_key: string;
+  site_id: string | null;
+  name: string;
+  type: string;
+  design_capacity_l: number | string;
+  estimated_cost_inr: number | string;
+  annual_harvest_potential_ml: number | string;
+  annual_runoff_avoided_ml: number | string;
+  priority_score: number | string;
+  implementation_timeline_weeks: number | string;
+  status: string;
+  owner: string;
+}
+
+function mapRowToIntervention(row: InterventionDbRow): InterventionOption {
   return {
     id: row.intervention_key,
     siteId: row.site_id || "",

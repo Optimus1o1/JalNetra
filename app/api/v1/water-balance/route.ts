@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAllSites, getSitesByWard, getSiteById } from "@/lib/repositories/catchmentSiteRepository";
+import type { CatchmentSite } from "@/lib/domain/types";
+import type { OperationalMode } from "@/lib/db";
 import { calculateHarvestableVolume } from "@/lib/domain/rainwaterEngine";
 import { computeStorageMassBalance } from "@/lib/domain/storageBalance";
 import { matchNonPotableDemand } from "@/lib/domain/demandMatcher";
 import { assessRechargeSuitability } from "@/lib/domain/rechargeSuitability";
 import { calculateWaterCircularityScore } from "@/lib/domain/waterCircularityScore";
 import { clampNumber } from "@/lib/security/sanitize";
+import {
+  InvalidJsonDepthError,
+  PayloadTooLargeError,
+  readBoundedJsonBody,
+} from "@/lib/security/requestBody";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -15,8 +22,8 @@ export async function GET(request: NextRequest) {
   const rainfallMm = clampNumber(rainfallParam ? parseFloat(rainfallParam) : 55.0, 0, 500, 55.0);
   const wardNum = wardParam ? parseInt(wardParam, 10) : null;
 
-  let sites: any[] = [];
-  let operationalMode: any = "FALLBACK_MODE";
+  let sites: CatchmentSite[] = [];
+  let operationalMode: OperationalMode = "FALLBACK_MODE";
   let fromDb = false;
 
   if (siteIdParam) {
@@ -133,7 +140,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = await readBoundedJsonBody<Record<string, unknown>>(request);
     const rainfallMm = clampNumber(body.rainfallMm, 0, 500, 50);
     const roofAreaSqM = clampNumber(body.roofAreaSqM, 10, 500000, 1000);
     const runoffCoeff = clampNumber(body.runoffCoefficient, 0.1, 1.0, 0.85);
@@ -157,6 +164,12 @@ export async function POST(request: NextRequest) {
       provenance: "SIMULATED",
     });
   } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 413 });
+    }
+    if (err instanceof InvalidJsonDepthError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Invalid water balance parameters", details: String(err) },
       { status: 400 }

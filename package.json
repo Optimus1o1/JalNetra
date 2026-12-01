@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
+    "lint:building-society": "eslint lib/domain/buildingAssessment.ts lib/domain/buildingAssessmentValidation.ts lib/domain/buildingPerformanceRating.ts lib/domain/buildingTypes.ts lib/domain/captureOptimizer.ts lib/domain/maintenanceAlerts.ts lib/domain/maintenanceIntelligence.ts lib/domain/maintenanceTypes.ts lib/domain/maintenanceValidation.ts lib/domain/ratingEvidence.ts lib/domain/ratingMethodology.ts lib/domain/ratingTypes.ts lib/domain/ratingValidation.ts lib/domain/societyAggregation.ts lib/domain/societyTypes.ts lib/domain/societyValidation.ts lib/domain/storageOptimizationTypes.ts lib/domain/storageOptimizationValidation.ts lib/domain/storageOptimizer.ts lib/domain/tankerDependency.ts lib/domain/waterAccountingBalance.ts lib/domain/waterAlerts.ts lib/domain/waterCostAnalysis.ts lib/domain/waterDemandOffset.ts lib/domain/waterLedgerTypes.ts lib/domain/waterLedgerValidation.ts lib/domain/waterTrends.ts lib/repositories/shared.ts lib/repositories/buildingRepository.ts lib/repositories/organizationRepository.ts lib/repositories/identityRepository.ts lib/repositories/waterLedgerRepository.ts lib/repositories/storageOptimizationRepository.ts lib/repositories/maintenanceRepository.ts lib/repositories/performanceRatingRepository.ts lib/security app/api/v1/buildings app/api/v1/organizations app/api/v1/assets app/api/v1/water-ledger app/api/v1/work-orders app/api/v1/performance-ratings app/api/v1/auth app/api/v1/admin app/api/v1/sensors/observations app/login proxy.ts components/buildings components/society components/water-management components/storage-optimization components/maintenance components/performance-rating",
     "test": "npm run test:all",
     "test:scientific": "node tests/rainwater_scientific_tests.mjs",
     "test:backend": "node tests/backend_service_tests.mjs",
@@ -19,11 +20,12 @@
     "test:phase17": "node tests/surrogate_model_phase17_tests.mjs",
     "test:phase18": "node tests/surrogate_rollout_phase18_tests.mjs",
     "test:judge-demo": "node tests/judge_demo_e2e_phase15_tests.mjs",
-    "test:all": "node tests/rainwater_scientific_tests.mjs && node tests/backend_service_tests.mjs && node tests/hardening_phase12_tests.mjs && node tests/database_phase13_tests.mjs && node tests/domain_persistence_phase14_tests.mjs && node tests/flagship_decision_workflow_phase15_tests.mjs && node tests/scientific_trust_phase16_tests.mjs && node tests/surrogate_model_phase17_tests.mjs && node tests/surrogate_rollout_phase18_tests.mjs && node tests/judge_demo_e2e_phase15_tests.mjs && node tests/e2e_twin_tests.mjs"
+    "test:all": "node scripts/run-tests.mjs",
+    "test:e2e:browser": "playwright test"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.5.0",
-    "@prisma/client": "^7.5.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-popover": "^1.1.15",
@@ -36,23 +38,26 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.16.0",
-    "next": "16.1.6",
+    "next": "16.4.6",
     "pg": "^8.16.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "recharts": "^2.15.1",
     "tailwind-merge": "^3.0.2",
     "three": "^0.174.0",
-    "zod": "^3.24.2"
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "^0.174.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.4.6",
     "postcss": "^8.5.3",
-    "prisma": "^7.5.0",
-    "tailwindcss": "^3.4.17",
+    "prisma": "7.10.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5"
   }
 }

@@ -8,7 +8,28 @@ export interface SensorsRepoResult {
   fromDb: boolean;
 }
 
-function mapRowToSensorNode(row: any): SensorNode {
+interface SensorNodeDbRow {
+  node_key: string;
+  name: string | null;
+  type: string | null;
+  status: string | null;
+  latitude: number | string;
+  longitude: number | string;
+  battery_pct: number | string | null;
+  last_water_level_m: number | string | null;
+  last_discharge_cumec: number | string | null;
+  last_ping_at: string | Date | null;
+}
+
+export interface SensorObservationDbRow {
+  recorded_at: string | Date | null;
+  water_level_m: number | null;
+  discharge_rate_cumec: number | null;
+  quality_flag: string;
+  provenance: string;
+}
+
+function mapRowToSensorNode(row: SensorNodeDbRow): SensorNode {
   const baseNode = IOT_SENSOR_NODES.find((s) => s.id === row.node_key);
   const statusStr = (row.status || "").toLowerCase();
   const statusVal: "online" | "warning" | "offline" =
@@ -70,7 +91,7 @@ export async function getActiveSensorFleet(): Promise<SensorsRepoResult> {
   };
 }
 
-export async function getSensorObservations(sensorKey: string, limit = 50): Promise<any[]> {
+export async function getSensorObservations(sensorKey: string, limit = 50): Promise<SensorObservationDbRow[]> {
   const pool = getPgPool();
   if (!pool) return [];
 

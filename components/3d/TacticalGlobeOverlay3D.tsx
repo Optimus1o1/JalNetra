@@ -16,7 +16,9 @@ export const TacticalGlobeOverlay3D: React.FC<TacticalGlobeOverlay3DProps> = ({ 
   const [hoveredCell, setHoveredCell] = useState<GridCell | null>(null);
   const hoveredCellRef = useRef<GridCell | null>(null);
   const onSelectWardRef = useRef(onSelectWard);
-  onSelectWardRef.current = onSelectWard;
+  useEffect(() => {
+    onSelectWardRef.current = onSelectWard;
+  }, [onSelectWard]);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);

@@ -1,6 +1,5 @@
 import { getPgPool, OperationalMode } from "../db";
 import { PILOT_GRID_CELLS } from "../data/pilotRegionData";
-import { GridCell } from "../types";
 
 export interface WardRecord {
   wardNumber: number;
@@ -11,8 +10,21 @@ export interface WardRecord {
   elevationBaselineM: number;
   imperviousnessPct: number;
   baseDrainageCapacityCumec: number;
-  criticalInfrastructure?: any[];
-  geometry?: any;
+  criticalInfrastructure?: string[];
+  geometry?: unknown;
+}
+
+interface WardDbRow {
+  ward_number: number | string;
+  ward_name: string;
+  borough: string;
+  area_sq_km: number | string;
+  population: number | string;
+  elevation_baseline_m: number | string;
+  imperviousness_pct: number | string;
+  base_drainage_capacity_cumec: number | string;
+  critical_infrastructure: string | string[] | null;
+  geometry: string | unknown;
 }
 
 export interface WardsRepoResult {
@@ -27,7 +39,7 @@ export interface WardRepoSingleResult {
   fromDb: boolean;
 }
 
-function mapRowToWard(row: any): WardRecord {
+function mapRowToWard(row: WardDbRow): WardRecord {
   return {
     wardNumber: Number(row.ward_number),
     wardName: row.ward_name,

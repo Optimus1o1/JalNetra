@@ -1,54 +1,108 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateOperator,
-  createEmergencyBypassSession,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_SECONDS,
-  ClearanceLevel,
+  type MunicipalClearanceLevel,
 } from "@/lib/security/auth";
+import { extractTrustedClientIp } from "@/lib/security/orgAuth";
+import { logAuditEvent } from "@/lib/security/auditLog";
 import { sanitizeString } from "@/lib/security/sanitize";
+import {
+  authenticateCustomerAccount,
+  recordOperatorSessionCreated,
+} from "@/lib/repositories/identityRepository";
+import { PersistenceUnavailableError } from "@/lib/repositories/shared";
+import {
+  InvalidJsonDepthError,
+  PayloadTooLargeError,
+  readBoundedJsonBody,
+} from "@/lib/security/requestBody";
 
 export async function POST(request: NextRequest) {
   try {
-    const forwardedFor = request.headers.get("x-forwarded-for");
-    const realIp = request.headers.get("x-real-ip");
-    const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : realIp || "127.0.0.1";
+    const ip = extractTrustedClientIp(request);
+    const userAgent = request.headers.get("user-agent");
+    const body = await readBoundedJsonBody<Record<string, unknown>>(request);
 
-    const body = await request.json();
-    const isEmergency = Boolean(body.emergencyBypass);
+    // Unauthenticated emergency bypass is strictly disabled
+    if (body && typeof body === "object" && Boolean(body.emergencyBypass)) {
+      logAuditEvent(
+        "UNAUTHORIZED_ACCESS",
+        "ANONYMOUS",
+        ip,
+        "Rejected deprecated emergencyBypass authentication attempt on POST /api/v1/auth/login.",
+        "CRITICAL"
+      );
+      return NextResponse.json(
+        {
+          error:
+            "Unauthenticated emergency bypass is disabled. Authenticate with valid provisioned credentials.",
+          code: "EMERGENCY_BYPASS_DISABLED",
+        },
+        { status: 403 }
+      );
+    }
 
-    // 1. Emergency Disaster Protocol Fast-Bypass
-    if (isEmergency) {
-      const { payload, token } = createEmergencyBypassSession(ip);
+    const mode = typeof body.mode === "string" ? body.mode.trim().toLowerCase() : "";
+    const hasCustomerEmail = typeof body.email === "string" && body.email.trim().length > 0;
+
+    // 1. Customer Email + Password Flow (DB-backed customer_users)
+    if (mode === "customer" || hasCustomerEmail) {
+      const custRes = await authenticateCustomerAccount({
+        rawInput: {
+          email: body.email,
+          password: body.password ?? body.passcode,
+        },
+        ip,
+        userAgent,
+      });
+
+      if (!custRes.success || !custRes.payload || !custRes.token) {
+        return NextResponse.json(
+          {
+            error: custRes.error || "Authentication failed.",
+            code: custRes.code || "UNAUTHORIZED",
+            lockoutActive: custRes.statusCode === 423,
+            remainingLockoutSec: custRes.remainingLockoutSec,
+          },
+          { status: custRes.statusCode }
+        );
+      }
+
       const response = NextResponse.json({
         status: "success",
-        emergencyMode: true,
-        message: "NDRF Emergency Disaster Protocol override granted.",
+        message: "Customer session authenticated.",
         session: {
-          callSign: payload.callSign,
-          clearance: payload.clearance,
-          department: payload.department,
-          expiresAt: new Date(payload.expiresAt).toISOString(),
+          callSign: custRes.payload.callSign,
+          displayName: custRes.payload.displayName,
+          accountType: "CUSTOMER",
+          userId: custRes.payload.userId,
+          clearance: custRes.payload.clearance,
+          rank: custRes.payload.rank,
+          department: custRes.payload.department,
+          expiresAt: new Date(custRes.payload.expiresAt).toISOString(),
         },
       });
 
       response.cookies.set({
         name: SESSION_COOKIE_NAME,
-        value: token,
+        value: custRes.token,
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
         path: "/",
-        maxAge: 3600, // 1 hour for emergency
+        maxAge: SESSION_MAX_AGE_SECONDS,
       });
 
       return response;
     }
 
-    // 2. Standard Operator Authentication
-    const callSign = sanitizeString(body.callSign, 64);
-    const passcode = typeof body.passcode === "string" ? body.passcode : "";
-    const clearance = (body.clearance as ClearanceLevel) || "lvl2";
+    // 2. Municipal Operator Flow (JALNETRA_OPERATOR_CREDENTIALS_JSON)
+    const callSign = sanitizeString(body?.callSign, 64);
+    const rawPasscode = body?.passcode;
+    const passcode = typeof rawPasscode === "string" ? rawPasscode : "";
+    const clearance = (body?.clearance as MunicipalClearanceLevel) || "lvl2";
 
     if (!callSign || !passcode) {
       return NextResponse.json(
@@ -60,10 +114,19 @@ export async function POST(request: NextRequest) {
     const authResult = authenticateOperator(callSign, passcode, clearance, ip);
 
     if (!authResult.success || !authResult.payload || !authResult.token) {
-      const status = authResult.lockoutActive ? 423 : 401; // 423 Locked
+      const status =
+        authResult.code === "AUTH_NOT_CONFIGURED"
+          ? 503
+          : authResult.lockoutActive
+          ? 423
+          : authResult.code === "FORBIDDEN"
+          ? 403
+          : 401;
+
       return NextResponse.json(
         {
           error: authResult.error || "Authentication failed.",
+          code: authResult.code || "UNAUTHORIZED",
           lockoutActive: authResult.lockoutActive,
           remainingLockoutSec: authResult.remainingLockoutSec,
         },
@@ -71,12 +134,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Successful authentication - issue secure session cookie
+    await recordOperatorSessionCreated({
+      session: authResult.payload,
+      ip,
+      userAgent,
+    });
+
     const response = NextResponse.json({
       status: "success",
       message: `Authentication successful. Clearance ${authResult.payload.clearance.toUpperCase()} granted.`,
       session: {
         callSign: authResult.payload.callSign,
+        displayName: authResult.payload.displayName ?? authResult.payload.callSign,
+        accountType: "OPERATOR",
         clearance: authResult.payload.clearance,
         rank: authResult.payload.rank,
         department: authResult.payload.department,
@@ -96,6 +166,24 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 413 }
+      );
+    }
+    if (error instanceof InvalidJsonDepthError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 400 }
+      );
+    }
+    if (error instanceof PersistenceUnavailableError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code, persisted: false },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: "Malformed authentication request", details: String(error) },
       { status: 400 }

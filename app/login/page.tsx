@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Shield,
   Clock,
   CheckCircle2,
   AlertTriangle,
@@ -16,10 +15,17 @@ import {
   Activity,
   Radio,
   KeyRound,
-  Info,
   RefreshCw,
 } from "lucide-react";
 import { JalNetraLogo } from "@/components/brand/JalNetraLogo";
+
+type AuthPortalMode =
+  | "operator"
+  | "customer"
+  | "register"
+  | "verify"
+  | "recovery"
+  | "accept-invite";
 
 type ClearanceLevel = "lvl1" | "lvl2" | "lvl3";
 
@@ -32,17 +38,17 @@ interface AuditLogItem {
   details: string;
 }
 
-const DEFAULT_CREDENTIALS: Record<ClearanceLevel, { callSign: string; passcode: string }> = {
-  lvl1: { callSign: "OBS-7041", passcode: "Observer@Jal2026" },
-  lvl2: { callSign: "KMC-HYD-40892", passcode: "Hydro#Delta2026" },
-  lvl3: { callSign: "CMD-KMC-001", passcode: "Commander!KMC2026" },
-};
-
 export default function LoginPage() {
   const router = useRouter();
+  const [authMode, setAuthMode] = useState<AuthPortalMode>("operator");
   const [clearance, setClearance] = useState<ClearanceLevel>("lvl2");
-  const [callSign, setCallSign] = useState(DEFAULT_CREDENTIALS.lvl2.callSign);
-  const [passcode, setPasscode] = useState(DEFAULT_CREDENTIALS.lvl2.passcode);
+  const [callSign, setCallSign] = useState("");
+  const [passcode, setPasscode] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPassword, setCustomerPassword] = useState("");
+  const [actionToken, setActionToken] = useState("");
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [bindMac, setBindMac] = useState(true);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
@@ -75,7 +81,38 @@ export default function LoginPage() {
   };
 
   useEffect(() => {
-    fetchAuditLogs();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const qMode = sp.get("mode");
+        const qToken = sp.get("token");
+        if (qToken) setActionToken(qToken);
+        if (qMode === "customer") setAuthMode("customer");
+        else if (qMode === "register") setAuthMode("register");
+        else if (qMode === "verify") setAuthMode("verify");
+        else if (qMode === "recovery" || qMode === "recovery-confirm") setAuthMode("recovery");
+        else if (qMode === "accept-invite") setAuthMode("accept-invite");
+      } catch {
+        // ignore
+      }
+    });
+
+    const loadInitialLogs = async () => {
+      try {
+        const res = await fetch("/api/v1/admin/audit?limit=6");
+        if (res.ok && active) {
+          const data = await res.json();
+          if (data.logs && active) {
+            setAuditLogs(data.logs);
+          }
+        }
+      } catch {
+        // ignore in offline/SSR mode
+      }
+    };
+    void loadInitialLogs();
     const timer = setInterval(() => {
       const now = new Date();
       setUtcTime(now.toISOString().substring(11, 19) + "Z");
@@ -84,7 +121,10 @@ export default function LoginPage() {
       );
       setCountdown((prev) => (prev > 0 ? prev - 1 : 899));
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
   const formatCountdown = (secs: number) => {
@@ -95,9 +135,180 @@ export default function LoginPage() {
 
   const handleClearanceChange = (lvl: ClearanceLevel) => {
     setClearance(lvl);
-    setCallSign(DEFAULT_CREDENTIALS[lvl].callSign);
-    setPasscode(DEFAULT_CREDENTIALS[lvl].passcode);
     setErrorMessage(null);
+  };
+
+  const switchMode = (next: AuthPortalMode) => {
+    setAuthMode(next);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    setLockoutSec(null);
+  };
+
+  const handleCustomerLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthenticating(true);
+    setErrorMessage(null);
+    setInfoMessage(null);
+
+    try {
+      const res = await fetch("/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "customer",
+          email: customerEmail,
+          password: customerPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "Customer authentication failed.");
+        if (data.remainingLockoutSec) setLockoutSec(data.remainingLockoutSec);
+        setIsAuthenticating(false);
+        return;
+      }
+      setAuthSuccess(true);
+      setTimeout(() => {
+        router.push("/");
+      }, 450);
+    } catch {
+      setErrorMessage("Network error connecting to JalNetra authentication gateway.");
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthenticating(true);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    try {
+      const res = await fetch("/api/v1/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: customerName,
+          email: customerEmail,
+          password: customerPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "Registration failed.");
+      } else {
+        setInfoMessage(
+          data.message ||
+            "Registration accepted. Check your email verification token to activate your account."
+        );
+      }
+    } catch {
+      setErrorMessage("Network error submitting registration.");
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleVerifyEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthenticating(true);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    try {
+      const res = await fetch("/api/v1/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: actionToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "Verification failed.");
+      } else {
+        setInfoMessage(data.message || "Email verified cleanly. You may sign in now.");
+      }
+    } catch {
+      setErrorMessage("Network error verifying email token.");
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleRecoveryRequest = async () => {
+    setIsAuthenticating(true);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    try {
+      const res = await fetch("/api/v1/auth/recovery/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: customerEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "Recovery request failed.");
+      } else {
+        setInfoMessage(
+          data.message || "If an active account matches, recovery instructions have been sent."
+        );
+      }
+    } catch {
+      setErrorMessage("Network error requesting password recovery.");
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleRecoveryConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthenticating(true);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    try {
+      const res = await fetch("/api/v1/auth/recovery/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: actionToken, newPassword: customerPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "Password reset failed.");
+      } else {
+        setInfoMessage(data.message || "Password updated. All previous sessions were revoked.");
+      }
+    } catch {
+      setErrorMessage("Network error confirming password reset.");
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleAcceptInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthenticating(true);
+    setErrorMessage(null);
+    setInfoMessage(null);
+    try {
+      const res = await fetch("/api/v1/organizations/invitations/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: actionToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || "Could not accept invitation. Ensure you are signed in first.");
+      } else {
+        setInfoMessage(
+          `Organization invitation accepted (${data.membership?.role ?? "MEMBER"}). Redirecting...`
+        );
+        setTimeout(() => {
+          router.push("/");
+        }, 500);
+      }
+    } catch {
+      setErrorMessage("Network error accepting invitation.");
+    } finally {
+      setIsAuthenticating(false);
+    }
   };
 
   const handleAuthenticate = async (e: React.FormEvent) => {
@@ -133,35 +344,8 @@ export default function LoginPage() {
       setTimeout(() => {
         router.push("/");
       }, 700);
-    } catch (err) {
-      setErrorMessage("Network error connecting to JalNetra authentication gateway.");
-      setIsAuthenticating(false);
-    }
-  };
-
-  const handleEmergencyBypass = async () => {
-    setIsAuthenticating(true);
-    setErrorMessage(null);
-
-    try {
-      const res = await fetch("/api/v1/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ emergencyBypass: true }),
-      });
-
-      if (res.ok) {
-        setAuthSuccess(true);
-        fetchAuditLogs();
-        setTimeout(() => {
-          router.push("/");
-        }, 600);
-      } else {
-        setErrorMessage("Emergency bypass gateway unavailable.");
-        setIsAuthenticating(false);
-      }
     } catch {
-      setErrorMessage("Emergency bypass network failure.");
+      setErrorMessage("Network error connecting to JalNetra authentication gateway.");
       setIsAuthenticating(false);
     }
   };
@@ -276,37 +460,30 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Quick Mission Credentials Card */}
+          {/* Provisioned Access Guidance Card */}
           <div className="p-4 rounded-lg border border-slate-800/90 bg-[#080d19]/90 backdrop-blur-md space-y-2.5 shadow-lg shadow-black/20">
             <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-widest block border-b border-slate-800 pb-1.5 flex items-center gap-1.5">
               <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
-              MISSION CREDENTIALS
+              PROVISIONED ACCESS
             </span>
-            <div className="space-y-2 text-[11px] font-mono text-slate-300">
-              <div
-                onClick={() => handleClearanceChange("lvl1")}
-                className="p-1.5 rounded hover:bg-slate-800/50 cursor-pointer border border-transparent hover:border-slate-700 transition-colors"
-              >
-                <div className="text-cyan-400 text-[10px] font-semibold">LVL 1: OBSERVER</div>
-                <div className="text-slate-400 text-[10px]">Callsign: <span className="text-white">OBS-7041</span></div>
-                <div className="text-slate-500 text-[9px]">Passcode: Observer@Jal2026</div>
-              </div>
-              <div
-                onClick={() => handleClearanceChange("lvl2")}
-                className="p-1.5 rounded hover:bg-slate-800/50 cursor-pointer border border-transparent hover:border-slate-700 transition-colors"
-              >
-                <div className="text-cyan-400 text-[10px] font-semibold">LVL 2: HYDROLOGIST (Default)</div>
-                <div className="text-slate-400 text-[10px]">Callsign: <span className="text-white">KMC-HYD-40892</span></div>
-                <div className="text-slate-500 text-[9px]">Passcode: Hydro#Delta2026</div>
-              </div>
-              <div
-                onClick={() => handleClearanceChange("lvl3")}
-                className="p-1.5 rounded hover:bg-slate-800/50 cursor-pointer border border-transparent hover:border-slate-700 transition-colors"
-              >
-                <div className="text-cyan-400 text-[10px] font-semibold">LVL 3: COMMANDER</div>
-                <div className="text-slate-400 text-[10px]">Callsign: <span className="text-white">CMD-KMC-001</span></div>
-                <div className="text-slate-500 text-[9px]">Passcode: Commander!KMC2026</div>
-              </div>
+            <p className="text-[11px] font-mono text-slate-300 leading-relaxed">
+              Enter your environment-provisioned Operator Call Sign and Passcode. Default credentials and unauthenticated bypasses are disabled.
+            </p>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {(["lvl1", "lvl2", "lvl3"] as ClearanceLevel[]).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => handleClearanceChange(lvl)}
+                  className={`px-2 py-1 rounded text-[10px] font-mono border transition-colors cursor-pointer ${
+                    clearance === lvl
+                      ? "border-cyan-500/60 bg-cyan-950/40 text-cyan-300"
+                      : "border-slate-800 text-slate-400 hover:border-slate-700"
+                  }`}
+                >
+                  {lvl.toUpperCase()}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -332,16 +509,247 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {/* Mode Switcher: Operator Terminal vs Customer Account Lifecycle */}
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-lg bg-[#050811] border border-slate-800 text-[9px] font-mono uppercase">
+              {(
+                [
+                  { id: "operator", label: "Operator" },
+                  { id: "customer", label: "Customer" },
+                  { id: "register", label: "Register" },
+                  { id: "verify", label: "Verify" },
+                  { id: "recovery", label: "Reset PW" },
+                  { id: "accept-invite", label: "Invite" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => switchMode(m.id)}
+                  className={`px-1.5 py-1.5 rounded text-center cursor-pointer transition-colors ${
+                    authMode === m.id
+                      ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {infoMessage && (
+              <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 font-mono text-xs">
+                {infoMessage}
+              </div>
+            )}
+
             {/* Error / Alert Banner */}
             {errorMessage && (
               <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/50 text-rose-300 font-mono text-xs flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <div className="font-semibold text-rose-200">AUTHENTICATION REJECTED</div>
+                  <div className="font-semibold text-rose-200">
+                    AUTHENTICATION REJECTED{lockoutSec ? ` (${lockoutSec}s cooldown)` : ""}
+                  </div>
                   <div className="text-[11px] leading-relaxed text-rose-300">{errorMessage}</div>
                 </div>
               </div>
             )}
+
+            {authMode === "customer" && (
+              <form onSubmit={handleCustomerLogin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                    CUSTOMER EMAIL ADDRESS
+                  </label>
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    required
+                    placeholder="resident@society.example"
+                    className="w-full px-3 py-2.5 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                    CUSTOMER PASSWORD
+                  </label>
+                  <input
+                    type="password"
+                    value={customerPassword}
+                    onChange={(e) => setCustomerPassword(e.target.value)}
+                    required
+                    placeholder="Minimum 12 characters"
+                    className="w-full px-3 py-2.5 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isAuthenticating || authSuccess}
+                  className="w-full py-3 px-4 rounded-md bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-mono font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                >
+                  {isAuthenticating ? "SIGNING IN..." : "SIGN IN AS CUSTOMER"}
+                </button>
+              </form>
+            )}
+
+            {authMode === "register" && (
+              <form onSubmit={handleRegister} className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-mono uppercase text-slate-400 font-semibold">
+                    FULL NAME
+                  </label>
+                  <input
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    required
+                    minLength={2}
+                    placeholder="Society Coordinator Name"
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-mono uppercase text-slate-400 font-semibold">
+                    WORK / SOCIETY EMAIL
+                  </label>
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    required
+                    placeholder="coordinator@society.example"
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-mono uppercase text-slate-400 font-semibold">
+                    PASSWORD (MIN 12 CHARS, UPPER + LOWER + NUMBER)
+                  </label>
+                  <input
+                    type="password"
+                    value={customerPassword}
+                    onChange={(e) => setCustomerPassword(e.target.value)}
+                    required
+                    minLength={12}
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isAuthenticating}
+                  className="w-full py-2.5 px-4 rounded-md bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-mono font-bold text-xs uppercase cursor-pointer disabled:opacity-50"
+                >
+                  {isAuthenticating ? "CREATING ACCOUNT..." : "REGISTER CUSTOMER ACCOUNT"}
+                </button>
+              </form>
+            )}
+
+            {authMode === "verify" && (
+              <form onSubmit={handleVerifyEmail} className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-mono uppercase text-slate-400 font-semibold">
+                    EMAIL VERIFICATION TOKEN
+                  </label>
+                  <input
+                    type="text"
+                    value={actionToken}
+                    onChange={(e) => setActionToken(e.target.value)}
+                    required
+                    placeholder="Paste verification token from email"
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isAuthenticating}
+                  className="w-full py-2.5 px-4 rounded-md bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-mono font-bold text-xs uppercase cursor-pointer disabled:opacity-50"
+                >
+                  {isAuthenticating ? "VERIFYING..." : "VERIFY EMAIL TOKEN"}
+                </button>
+              </form>
+            )}
+
+            {authMode === "recovery" && (
+              <div className="space-y-4">
+                <div className="space-y-2 p-3 rounded bg-[#060a15] border border-slate-800">
+                  <label className="block text-[10px] font-mono uppercase text-slate-400 font-semibold">
+                    STEP 1: REQUEST PASSWORD RECOVERY EMAIL
+                  </label>
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="account@society.example"
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAuthenticating || !customerEmail.trim()}
+                    onClick={() => void handleRecoveryRequest()}
+                    className="w-full py-2 px-3 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 font-mono font-bold text-[11px] uppercase cursor-pointer disabled:opacity-50"
+                  >
+                    SEND RECOVERY TOKEN
+                  </button>
+                </div>
+
+                <form onSubmit={handleRecoveryConfirm} className="space-y-2.5">
+                  <label className="block text-[10px] font-mono uppercase text-slate-400 font-semibold">
+                    STEP 2: CONFIRM RECOVERY TOKEN & NEW PASSWORD
+                  </label>
+                  <input
+                    type="text"
+                    value={actionToken}
+                    onChange={(e) => setActionToken(e.target.value)}
+                    required
+                    placeholder="Recovery token"
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={customerPassword}
+                    onChange={(e) => setCustomerPassword(e.target.value)}
+                    required
+                    minLength={12}
+                    placeholder="New strong password (min 12 chars)"
+                    className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isAuthenticating}
+                    className="w-full py-2.5 px-4 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono font-bold text-xs uppercase cursor-pointer disabled:opacity-50"
+                  >
+                    CONFIRM PASSWORD RESET
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {authMode === "accept-invite" && (
+              <form onSubmit={handleAcceptInvite} className="space-y-3.5">
+                <p className="text-[11px] font-mono text-slate-400">
+                  Sign in as the invited customer account first, then confirm your organization invitation token below.
+                </p>
+                <input
+                  type="text"
+                  value={actionToken}
+                  onChange={(e) => setActionToken(e.target.value)}
+                  required
+                  placeholder="Organization invitation token"
+                  className="w-full px-3 py-2 rounded-md bg-[#050811] border border-slate-800 text-slate-100 font-mono text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={isAuthenticating}
+                  className="w-full py-2.5 px-4 rounded-md bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-mono font-bold text-xs uppercase cursor-pointer disabled:opacity-50"
+                >
+                  ACCEPT ORGANIZATION INVITATION
+                </button>
+              </form>
+            )}
+
+            {authMode === "operator" && (
+              <>
 
             {/* Clearance Tier Selector */}
             <div className="space-y-2">
@@ -471,24 +879,18 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
+              </>
+            )}
 
-            {/* Emergency Disaster Protocol Banner */}
-            <div className="p-3.5 rounded-lg bg-rose-950/20 border border-rose-500/30 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-rose-400 uppercase tracking-wider">
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                EMERGENCY DISASTER PROTOCOL OVERRIDE
+            {/* Zero-Bypass Enforcement Notice */}
+            <div className="p-3.5 rounded-lg bg-slate-950/60 border border-slate-800 space-y-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-300 uppercase tracking-wider">
+                <Lock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                FAIL-CLOSED CRYPTOGRAPHIC SESSION GATE
               </div>
-              <p className="text-[10px] font-mono text-slate-300 leading-relaxed">
-                During Cyclone / High-Tide Embankment Breach conditions, operators may execute NDRF fast-bypass authentication.
+              <p className="text-[10px] font-mono text-slate-400 leading-relaxed">
+                Authentication requires server-provisioned credentials and a validated HMAC signing secret (`JALNETRA_SESSION_SECRET`).
               </p>
-              <button
-                type="button"
-                onClick={handleEmergencyBypass}
-                disabled={isAuthenticating}
-                className="inline-flex items-center gap-1 text-[10px] font-mono text-rose-300 underline font-semibold hover:text-rose-200 transition-colors pt-0.5 cursor-pointer disabled:opacity-50"
-              >
-                <span>[EXECUTE NDRF EMERGENCY COCKPIT BYPASS →]</span>
-              </button>
             </div>
           </div>
         </div>

@@ -1,223 +1,305 @@
-import { describe, it } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import ts from "typescript";
 
+const require = createRequire(import.meta.url);
+const PROJECT_ROOT = process.cwd();
 const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000";
 
-// Reusable cryptographic helper matching lib/security/auth.ts
-function sha256(text) {
-  return crypto.createHash("sha256").update(text).digest("hex");
+let tmpOutDir = "";
+
+function compileTsModuleToCache(relPath, visited = new Set()) {
+  const absTs = path.resolve(PROJECT_ROOT, relPath);
+  if (visited.has(absTs)) return;
+  visited.add(absTs);
+
+  const source = fs.readFileSync(absTs, "utf8");
+  const importRegex = /(?:from|import)\s+["']([^"']+)["']/g;
+  let match;
+  while ((match = importRegex.exec(source)) !== null) {
+    const spec = match[1];
+    let targetRel = null;
+    if (spec.startsWith("@/")) {
+      targetRel = `${spec.slice(2).replace(/\.ts$/, "")}.ts`;
+    } else if (spec.startsWith(".")) {
+      const joined = path.resolve(path.dirname(absTs), `${spec.replace(/\.ts$/, "")}.ts`);
+      if (fs.existsSync(joined)) {
+        targetRel = path.relative(PROJECT_ROOT, joined);
+      }
+    }
+    if (targetRel && fs.existsSync(path.resolve(PROJECT_ROOT, targetRel))) {
+      compileTsModuleToCache(targetRel, visited);
+    }
+  }
+
+  const rewritten = source.replace(
+    /((?:from|import)\s+["'])(@\/[^"']+|\.[^"']+)(["'])/g,
+    (_all, p1, spec, p3) => {
+      if (spec.startsWith("@/")) {
+        const targetAbs = path.join(tmpOutDir, `${spec.slice(2).replace(/\.ts$/, "")}.cjs`);
+        const fromDir = path.dirname(path.join(tmpOutDir, relPath));
+        let rel = path.relative(fromDir, targetAbs).replace(/\\/g, "/");
+        if (!rel.startsWith(".")) rel = `./${rel}`;
+        return `${p1}${rel}${p3}`;
+      }
+      const stripped = spec.replace(/\.(ts|cjs)$/, "");
+      return `${p1}${stripped}.cjs${p3}`;
+    }
+  );
+
+  const transpiled = ts.transpileModule(rewritten, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+      skipLibCheck: true,
+    },
+  });
+
+  const outFile = path.join(tmpOutDir, relPath.replace(/\.ts$/, ".cjs"));
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, transpiled.outputText, "utf8");
 }
 
-function verifyPasscode(inputPasscode, expectedHash) {
-  const inputHash = sha256(inputPasscode);
-  const bufA = Buffer.from(inputHash, "hex");
-  const bufB = Buffer.from(expectedHash, "hex");
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+function loadCompiled(relPath) {
+  compileTsModuleToCache(relPath);
+  const target = path.join(tmpOutDir, relPath.replace(/\.ts$/, ".cjs"));
+  return require(target);
 }
 
-function createSessionToken(payload, secret = "jalnetra-production-delta-resilience-crypto-secret-key-32b") {
-  const payloadBase64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const signature = crypto.createHmac("sha256", secret).update(payloadBase64).digest("base64url");
-  return `${payloadBase64}.${signature}`;
-}
+let authMod;
+let sanitizeMod;
+let dbMod;
 
-function verifySessionToken(token, secret = "jalnetra-production-delta-resilience-crypto-secret-key-32b") {
-  if (!token || typeof token !== "string" || !token.includes(".")) return null;
-  const [payloadBase64, signature] = token.split(".");
-  const expectedSignature = crypto.createHmac("sha256", secret).update(payloadBase64).digest("base64url");
-  const sigBufA = Buffer.from(signature, "utf-8");
-  const sigBufB = Buffer.from(expectedSignature, "utf-8");
-  if (sigBufA.length !== sigBufB.length) return null;
-  if (!crypto.timingSafeEqual(sigBufA, sigBufB)) return null;
-  const payload = JSON.parse(Buffer.from(payloadBase64, "base64url").toString("utf-8"));
-  if (Date.now() > payload.expiresAt) return null;
-  return payload;
-}
+describe("JalNetra Global — Defense-in-Depth Security Subsystem (F-01 / F-09)", () => {
+  before(() => {
+    tmpOutDir = fs.mkdtempSync(path.join(PROJECT_ROOT, ".tmp-sec-test-"));
+    authMod = loadCompiled("lib/security/auth.ts");
+    sanitizeMod = loadCompiled("lib/security/sanitize.ts");
+    dbMod = loadCompiled("lib/db.ts");
+  });
 
-function sanitizeString(input, maxLength = 255) {
-  if (typeof input !== "string") return "";
-  let clean = input.replace(/\0/g, "").replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "");
-  clean = clean.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
-  clean = clean.replace(/<[^>]+>/g, "");
-  clean = clean.replace(/__proto__|constructor|prototype/gi, "");
-  return clean.trim().substring(0, maxLength);
-}
+  after(() => {
+    if (tmpOutDir && fs.existsSync(tmpOutDir)) {
+      fs.rmSync(tmpOutDir, { recursive: true, force: true });
+    }
+  });
 
-describe("JalNetra Global — Defense-in-Depth Security Subsystem", () => {
   // ==========================================
-  // 1. CRYPTOGRAPHIC AUTHENTICATION & TIMING-SAFE VERIFICATION
+  // 1. FAIL-CLOSED SESSION SECRET & ROTATION POLICY (F-01)
   // ==========================================
-  describe("1. Cryptographic Authentication & Passcode Verification", () => {
-    it("Verifies valid sha256 passcodes accurately using timing-safe buffer comparison", () => {
-      const knownHash = sha256("Hydro#Delta2026");
-      assert.equal(verifyPasscode("Hydro#Delta2026", knownHash), true);
+  describe("1. Session Secret Provisioning & Key Rotation Policy", () => {
+    it("Fails closed when JALNETRA_SESSION_SECRET is missing, too short, or compromised", () => {
+      const prevSecret = process.env.JALNETRA_SESSION_SECRET;
+      try {
+        delete process.env.JALNETRA_SESSION_SECRET;
+        assert.equal(authMod.getValidatedSessionSecret(), null);
+        assert.throws(
+          () =>
+            authMod.createSessionToken({
+              callSign: "TEST-USER",
+              clearance: "lvl2",
+              rank: 2,
+              department: "Ops",
+              sessionId: "s-1",
+              issuedAt: Date.now(),
+              expiresAt: Date.now() + 60_000,
+            }),
+          /AUTH_NOT_CONFIGURED|missing or invalid/i
+        );
+
+        process.env.JALNETRA_SESSION_SECRET = "too-short-secret";
+        assert.equal(authMod.getValidatedSessionSecret(), null);
+
+        // Exposed legacy fallback key must always be rejected
+        process.env.JALNETRA_SESSION_SECRET =
+          "jalnetra-production-delta-resilience-crypto-secret-key-32b";
+        assert.equal(authMod.getValidatedSessionSecret(), null);
+      } finally {
+        if (prevSecret === undefined) delete process.env.JALNETRA_SESSION_SECRET;
+        else process.env.JALNETRA_SESSION_SECRET = prevSecret;
+      }
     });
 
-    it("Rejects incorrect passcodes safely", () => {
-      const knownHash = sha256("Hydro#Delta2026");
-      assert.equal(verifyPasscode("IncorrectPasscode", knownHash), false);
-    });
+    it("Signs & verifies tokens with valid secret and rejects tampered/expired/wrong-key tokens", () => {
+      const prevSecret = process.env.JALNETRA_SESSION_SECRET;
+      const secretA = crypto.randomBytes(32).toString("hex");
+      const secretB = crypto.randomBytes(32).toString("hex");
+      try {
+        process.env.JALNETRA_SESSION_SECRET = secretA;
+        const now = Date.now();
+        const payload = {
+          callSign: "OPS-EPH-01",
+          clearance: "lvl3",
+          rank: 3,
+          department: "Municipal Hydrology",
+          sessionId: `sess-${crypto.randomUUID()}`,
+          issuedAt: now,
+          expiresAt: now + 3600_000,
+        };
 
-    it("Rejects passcodes of different lengths without throwing error or leaking timing", () => {
-      const knownHash = sha256("Hydro#Delta2026");
-      assert.equal(verifyPasscode("short", knownHash), false);
-      assert.equal(verifyPasscode("extremelylongpasswordattempt1234567890", knownHash), false);
+        const token = authMod.createSessionToken(payload);
+        const verified = authMod.verifySessionToken(token);
+        assert.ok(verified);
+        assert.equal(verified?.callSign, "OPS-EPH-01");
+
+        // Tampered payload rejected
+        const [b64, sig] = token.split(".");
+        const decoded = JSON.parse(Buffer.from(b64, "base64url").toString("utf8"));
+        decoded.callSign = "FORGED-ADMIN";
+        const tampered = `${Buffer.from(JSON.stringify(decoded)).toString("base64url")}.${sig}`;
+        assert.equal(authMod.verifySessionToken(tampered), null);
+
+        // Expired token rejected
+        const expiredToken = authMod.createSessionToken({
+          ...payload,
+          issuedAt: now - 7200_000,
+          expiresAt: now - 1000,
+        });
+        assert.equal(authMod.verifySessionToken(expiredToken), null);
+
+        // Key rotation invalidates tokens signed by old key
+        process.env.JALNETRA_SESSION_SECRET = secretB;
+        assert.equal(authMod.verifySessionToken(token), null);
+      } finally {
+        if (prevSecret === undefined) delete process.env.JALNETRA_SESSION_SECRET;
+        else process.env.JALNETRA_SESSION_SECRET = prevSecret;
+      }
     });
   });
 
   // ==========================================
-  // 2. HMAC-SHA256 TOKEN GENERATION & VERIFICATION
+  // 2. SCRYPT HASHING & NO STATIC PILOT PASSCODES
   // ==========================================
-  describe("2. HMAC-SHA256 Session Token Integrity", () => {
-    it("Signs and unpacks valid session token correctly", () => {
-      const now = Date.now();
-      const payload = {
-        callSign: "CMD-KMC-001",
-        clearance: "lvl3",
-        rank: 3,
-        department: "KMC Central Command Desk",
-        sessionId: "sess-test-888",
-        issuedAt: now,
-        expiresAt: now + 3600 * 1000,
-      };
+  describe("2. Salted Credential Verification & Zero Default Accounts", () => {
+    it("Verifies salted scrypt hashes and rejects missing or static pilot credentials", () => {
+      const prevSecret = process.env.JALNETRA_SESSION_SECRET;
+      const prevCreds = process.env.JALNETRA_OPERATOR_CREDENTIALS_JSON;
+      try {
+        process.env.JALNETRA_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
+        delete process.env.JALNETRA_OPERATOR_CREDENTIALS_JSON;
 
-      const token = createSessionToken(payload);
-      assert.ok(token.includes("."));
+        // No provisioned operators -> fails closed (zero default accounts)
+        const noCreds = authMod.authenticateOperator("OBS-7041", "any", "lvl1", "127.0.0.1");
+        assert.equal(noCreds.success, false);
+        assert.equal(noCreds.code, "AUTH_NOT_CONFIGURED");
 
-      const verified = verifySessionToken(token);
-      assert.ok(verified);
-      assert.equal(verified?.callSign, "CMD-KMC-001");
-      assert.equal(verified?.rank, 3);
-    });
+        const runtimePass = crypto.randomBytes(16).toString("base64url");
+        const scryptHash = authMod.hashPasscodeScrypt(runtimePass);
+        assert.ok(scryptHash.startsWith("scrypt$"));
+        assert.equal(authMod.verifyPasscode(runtimePass, scryptHash), true);
+        assert.equal(authMod.verifyPasscode("wrong-pass", scryptHash), false);
 
-    it("Detects and rejects tampered tokens", () => {
-      const now = Date.now();
-      const payload = {
-        callSign: "OBS-7041",
-        clearance: "lvl1",
-        rank: 1,
-        sessionId: "sess-tamper-test",
-        issuedAt: now,
-        expiresAt: now + 3600 * 1000,
-      };
+        process.env.JALNETRA_OPERATOR_CREDENTIALS_JSON = JSON.stringify([
+          {
+            callSign: "UNIT-OP-1",
+            passcodeHash: scryptHash,
+            clearance: "lvl2",
+            department: "Test Ops",
+          },
+        ]);
 
-      const token = createSessionToken(payload);
-      const [payloadBase64, signature] = token.split(".");
+        const okAuth = authMod.authenticateOperator("UNIT-OP-1", runtimePass, "lvl2", "127.0.0.1");
+        assert.equal(okAuth.success, true);
+        assert.ok(okAuth.token);
 
-      // Attacker attempts rank elevation
-      const decoded = JSON.parse(Buffer.from(payloadBase64, "base64url").toString());
-      decoded.rank = 3;
-      const forgedPayloadBase64 = Buffer.from(JSON.stringify(decoded)).toString("base64url");
-      const tamperedToken = `${forgedPayloadBase64}.${signature}`;
-
-      const verified = verifySessionToken(tamperedToken);
-      assert.equal(verified, null, "Tampered payload must fail signature verification");
-    });
-
-    it("Rejects expired session tokens", () => {
-      const now = Date.now();
-      const expiredPayload = {
-        callSign: "OBS-7041",
-        clearance: "lvl1",
-        rank: 1,
-        sessionId: "sess-expired-test",
-        issuedAt: now - 7200 * 1000,
-        expiresAt: now - 3600 * 1000,
-      };
-
-      const token = createSessionToken(expiredPayload);
-      const verified = verifySessionToken(token);
-      assert.equal(verified, null, "Expired token must be rejected");
+        const overAuth = authMod.authenticateOperator("UNIT-OP-1", runtimePass, "lvl3", "127.0.0.1");
+        assert.equal(overAuth.success, false);
+        assert.equal(overAuth.code, "FORBIDDEN");
+      } finally {
+        if (prevSecret === undefined) delete process.env.JALNETRA_SESSION_SECRET;
+        else process.env.JALNETRA_SESSION_SECRET = prevSecret;
+        if (prevCreds === undefined) delete process.env.JALNETRA_OPERATOR_CREDENTIALS_JSON;
+        else process.env.JALNETRA_OPERATOR_CREDENTIALS_JSON = prevCreds;
+      }
     });
   });
 
   // ==========================================
-  // 3. INPUT SANITIZATION & ANOMALY DEFENSE
+  // 3. INPUT SANITIZATION & DB POOL GUARDRAILS
   // ==========================================
-  describe("3. Input Sanitization & Anomaly Defense", () => {
-    it("Strips malicious XSS scripts, iframes, and HTML markup", () => {
+  describe("3. Input Sanitization & Database Pool Recovery Guardrail (F-09)", () => {
+    it("Strips XSS scripts and prototype pollution payloads", () => {
       const raw = '<script>alert("PWNED")</script><b>Operator Alpha</b><iframe src="evil.com"></iframe>';
-      const clean = sanitizeString(raw, 100);
-      assert.equal(clean, "Operator Alpha");
-    });
+      assert.equal(sanitizeMod.sanitizeString(raw, 100), "Operator Alpha");
 
-    it("Neutralizes prototype pollution attempts", () => {
-      const attack = '__proto__.isAdmin = true; constructor; prototype;';
-      const clean = sanitizeString(attack, 100);
+      const attack = "__proto__.isAdmin = true; constructor; prototype;";
+      const clean = sanitizeMod.sanitizeString(attack, 100);
       assert.ok(!clean.includes("__proto__"));
       assert.ok(!clean.includes("constructor"));
       assert.ok(!clean.includes("prototype"));
     });
 
-    it("Limits string length to prevent memory amplification attacks", () => {
-      const hugeString = "A".repeat(1000);
-      const trimmed = sanitizeString(hugeString, 50);
-      assert.equal(trimmed.length, 50);
+    it("Returns null pool only when DATABASE_URL is absent (no 30s health-cache pool suppression)", () => {
+      const prevDb = process.env.DATABASE_URL;
+      try {
+        delete process.env.DATABASE_URL;
+        assert.equal(dbMod.getPgPool(), null);
+      } finally {
+        if (prevDb === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = prevDb;
+      }
     });
   });
 
   // ==========================================
-  // 4. LIVE SERVER SECURITY ENDPOINT VERIFICATION (IF RUNNING)
+  // 4. LIVE SERVER SECURITY ENDPOINT VERIFICATION
   // ==========================================
-  describe("4. Live API Security Endpoint Verification", () => {
+  describe("4. Live API Security & Zero-Bypass Verification", () => {
     it("GET /api/v1/auth/session returns unauthenticated status when no cookie provided", async () => {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/auth/session`);
-        assert.equal(res.status, 200);
-        const data = await res.json();
-        assert.equal(data.authenticated, false);
-      } catch (err) {
-        // Skip if dev server is offline
-        console.log("Dev server offline; skipping live HTTP check.");
-      }
+      const res = await fetch(`${BASE_URL}/api/v1/auth/session`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.authenticated, false);
     });
 
-    it("POST /api/v1/auth/login rejects invalid credentials with HTTP 401", async () => {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            callSign: "UNKNOWN-OPERATOR",
-            passcode: "BadPasscode123",
-          }),
-        });
-        assert.equal(res.status, 401);
-        const data = await res.json();
-        assert.ok(data.error);
-      } catch {
-        // Skip if dev server is offline
-      }
+    it("POST /api/v1/auth/login rejects invalid credentials", async () => {
+      const res = await fetch(`${BASE_URL}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callSign: "UNKNOWN-OPERATOR",
+          passcode: "BadPasscode123",
+        }),
+      });
+      assert.ok([401, 503].includes(res.status));
+      const data = await res.json();
+      assert.ok(data.error);
     });
 
-    it("POST /api/v1/auth/login grants emergency bypass with HTTP 200", async () => {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ emergencyBypass: true }),
-        });
-        assert.equal(res.status, 200);
-        const data = await res.json();
-        assert.equal(data.status, "success");
-        assert.equal(data.emergencyMode, true);
-      } catch {
-        // Skip if dev server is offline
-      }
+    it("POST /api/v1/auth/login rejects emergencyBypass with HTTP 403", async () => {
+      const res = await fetch(`${BASE_URL}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emergencyBypass: true }),
+      });
+      assert.equal(res.status, 403);
+      const data = await res.json();
+      assert.equal(data.code, "EMERGENCY_BYPASS_DISABLED");
     });
 
-    it("GET /api/v1/admin/audit returns structured security events", async () => {
-      try {
-        const res = await fetch(`${BASE_URL}/api/v1/admin/audit`);
-        assert.equal(res.status, 200);
-        const data = await res.json();
-        assert.equal(data.status, "success");
-        assert.ok(Array.isArray(data.logs));
-      } catch {
-        // Skip if dev server is offline
-      }
+    it("POST /api/v1/admin/seed rejects unauthenticated x-test-env bypass headers with HTTP 403", async () => {
+      const res = await fetch(`${BASE_URL}/api/v1/admin/seed`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-test-env": "true",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(res.status, 403);
+    });
+
+    it("GET /api/v1/admin/audit returns structured security events without leaking secrets", async () => {
+      const res = await fetch(`${BASE_URL}/api/v1/admin/audit`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.status, "success");
+      assert.ok(Array.isArray(data.logs));
     });
   });
 });

@@ -4,7 +4,6 @@ import { getSitesByWard, getAllSites, getSiteById } from "@/lib/repositories/cat
 import { getInterventionByKey } from "@/lib/repositories/interventionRepository";
 import { simulateInterventionScenario } from "@/lib/domain/interventionPlanner";
 import {
-  generateScenarioHash,
   getCachedScenario,
   getCachedScenarioEntry,
   getRecentCachedScenarios,
@@ -17,7 +16,7 @@ import {
 } from "@/lib/domain/scenarioCache";
 import { validateScientificInputs } from "@/lib/domain/scientificValidation";
 import { evaluateScenarioSensitivity } from "@/lib/domain/sensitivityAnalysis";
-import { getOperationalMode } from "@/lib/db";
+import { getOperationalMode, type OperationalMode } from "@/lib/db";
 import {
   runSurrogateInference,
   isWithinSurrogateDomain,
@@ -29,11 +28,16 @@ import {
   getActiveInferencePolicy,
 } from "@/lib/domain/inferencePolicy";
 import { evaluateShadowExecution } from "@/lib/domain/shadowEvaluator";
+import {
+  InvalidJsonDepthError,
+  PayloadTooLargeError,
+  readBoundedJsonBody,
+} from "@/lib/security/requestBody";
 import type { CatchmentSite } from "@/lib/domain/types";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = await readBoundedJsonBody<Record<string, unknown>>(request);
 
     // 1. Scientific Input Validation & Quality Checks
     const validation = validateScientificInputs(body);
@@ -57,7 +61,7 @@ export async function POST(request: NextRequest) {
 
     let targetSites: CatchmentSite[] = [];
     let selectedSite: CatchmentSite | undefined = undefined;
-    let operationalMode: any = "FALLBACK_MODE";
+    let operationalMode: OperationalMode = "FALLBACK_MODE";
     let fromDb = false;
     let siteConstraintNotice: string | null = null;
 
@@ -112,11 +116,12 @@ export async function POST(request: NextRequest) {
       {
         ...body,
         addedStorageCapacityL:
-          body.addedStorageCapacityL !== undefined
+          typeof body.addedStorageCapacityL === "number" ||
+            typeof body.addedStorageCapacityL === "string"
             ? body.addedStorageCapacityL
             : interventionDesignCapacityL > 0
-            ? interventionDesignCapacityL
-            : 80_000,
+              ? interventionDesignCapacityL
+              : 80_000,
       },
       {
         calculationVersion: SCENARIO_CALCULATION_VERSION,
@@ -128,7 +133,9 @@ export async function POST(request: NextRequest) {
     // 5. Compute cryptographic SHA-256 scenario hash from canonical representation
     const scenarioHash = computeCanonicalScenarioHash(canonical);
     const scenarioName =
-      body.scenarioName ||
+      (typeof body.scenarioName === "string" && body.scenarioName.trim()
+        ? body.scenarioName.trim()
+        : null) ||
       (selectedSite
         ? `Site ${selectedSite.id} Stormwater Capture & Infiltration Plan`
         : `Ward ${canonical.wardNumber} Stormwater Capture & Infiltration Plan`);
@@ -138,23 +145,23 @@ export async function POST(request: NextRequest) {
     // 6. Build Site Snapshot for Indefinite Historical Reproducibility
     const siteSnapshot = selectedSite
       ? {
-          id: selectedSite.id,
-          siteName: selectedSite.siteName,
-          wardNumber: selectedSite.wardNumber,
-          roofAreaSqM: selectedSite.roofAreaSqM,
-          openGroundAreaSqM: selectedSite.openGroundAreaSqM,
-          totalCatchmentAreaSqM: selectedSite.totalCatchmentAreaSqM,
-          runoffCoefficient: selectedSite.runoffCoefficient,
-          collectionEfficiency: selectedSite.collectionEfficiency,
-          existingTankCapacityL: selectedSite.existingTankCapacityL,
-          currentTankStorageL: selectedSite.currentTankStorageL,
-          dailyNonPotableDemandL: selectedSite.dailyNonPotableDemandL,
-          soilInfiltrationRateMmHr: selectedSite.soilInfiltrationRateMmHr,
-          depthToWaterTableM: selectedSite.depthToWaterTableM,
-          rechargeSuitability: selectedSite.rechargeSuitability,
-        }
+        id: selectedSite.id,
+        siteName: selectedSite.siteName,
+        wardNumber: selectedSite.wardNumber,
+        roofAreaSqM: selectedSite.roofAreaSqM,
+        openGroundAreaSqM: selectedSite.openGroundAreaSqM,
+        totalCatchmentAreaSqM: selectedSite.totalCatchmentAreaSqM,
+        runoffCoefficient: selectedSite.runoffCoefficient,
+        collectionEfficiency: selectedSite.collectionEfficiency,
+        existingTankCapacityL: selectedSite.existingTankCapacityL,
+        currentTankStorageL: selectedSite.currentTankStorageL,
+        dailyNonPotableDemandL: selectedSite.dailyNonPotableDemandL,
+        soilInfiltrationRateMmHr: selectedSite.soilInfiltrationRateMmHr,
+        depthToWaterTableM: selectedSite.depthToWaterTableM,
+        rechargeSuitability: selectedSite.rechargeSuitability,
+      }
       : targetSites[0]
-      ? {
+        ? {
           id: targetSites[0].id,
           siteName: targetSites[0].siteName,
           wardNumber: targetSites[0].wardNumber,
@@ -170,7 +177,7 @@ export async function POST(request: NextRequest) {
           depthToWaterTableM: targetSites[0].depthToWaterTableM,
           rechargeSuitability: targetSites[0].rechargeSuitability,
         }
-      : undefined;
+        : undefined;
 
     const persistenceInputs = {
       canonicalInputs: canonical,
@@ -200,19 +207,24 @@ export async function POST(request: NextRequest) {
     // 7. Check in-memory LRU Cache (L1)
     const inMemoryCached = getCachedScenario(scenarioHash);
     if (inMemoryCached) {
-      const sensitivity = (inMemoryCached as any).sensitivityAnalysis || evaluateScenarioSensitivity(
-        targetSites,
-        canonical.rainfallEventMm,
-        inMemoryCached.deltas?.runoffAvoidedML ?? 0
-      );
+      const cachedExt = inMemoryCached as unknown as {
+        sensitivityAnalysis?: ReturnType<typeof evaluateScenarioSensitivity>;
+      };
+      const sensitivity =
+        cachedExt.sensitivityAnalysis ||
+        evaluateScenarioSensitivity(
+          targetSites,
+          canonical.rainfallEventMm,
+          inMemoryCached.deltas?.runoffAvoidedML ?? 0
+        );
 
       const cachedWithSensitivity = {
         ...inMemoryCached,
         sensitivityAnalysis: sensitivity,
       };
 
-      // Touch database record asynchronously without blocking <50ms cache response
-      saveScenario({
+      // Touch database record cleanly and report true DB persistence state
+      const cachePersisted = await saveScenario({
         scenarioHash,
         scenarioName,
         wardNumber: canonical.wardNumber,
@@ -222,26 +234,26 @@ export async function POST(request: NextRequest) {
         inputs: persistenceInputs,
         results: cachedWithSensitivity,
         provenance: "SIMULATED",
-      }).catch((err) => console.warn("[Scenario Cache] Async touch failed:", err));
+      });
 
-      let cacheSurrogatePrediction: any = undefined;
+      let cacheSurrogatePrediction: unknown = undefined;
       let cacheEngineUsed: "DETERMINISTIC" | "SURROGATE" = "DETERMINISTIC";
       let cacheFallbackReason: string | undefined = undefined;
 
       const targetSiteForSurrogate = selectedSite || targetSites[0];
       const surrogateInput = targetSiteForSurrogate
         ? {
-            rainfallDepthMm: canonical.rainfallEventMm,
-            catchmentAreaSqM: targetSiteForSurrogate.roofAreaSqM,
-            runoffCoefficient: targetSiteForSurrogate.runoffCoefficient,
-            collectionEfficiency: targetSiteForSurrogate.collectionEfficiency,
-            addedStorageCapacityL: canonical.addedStorageCapacityL,
-            initialStorageRatio:
-              (targetSiteForSurrogate.currentTankStorageL || 0) /
-              Math.max(1, targetSiteForSurrogate.existingTankCapacityL || 20_000),
-            permeablePavementFractionPct: canonical.permeablePavementFractionPct,
-            dailyNonPotableDemandL: targetSiteForSurrogate.dailyNonPotableDemandL,
-          }
+          rainfallDepthMm: canonical.rainfallEventMm,
+          catchmentAreaSqM: targetSiteForSurrogate.roofAreaSqM,
+          runoffCoefficient: targetSiteForSurrogate.runoffCoefficient,
+          collectionEfficiency: targetSiteForSurrogate.collectionEfficiency,
+          addedStorageCapacityL: canonical.addedStorageCapacityL,
+          initialStorageRatio:
+            (targetSiteForSurrogate.currentTankStorageL || 0) /
+            Math.max(1, targetSiteForSurrogate.existingTankCapacityL || 20_000),
+          permeablePavementFractionPct: canonical.permeablePavementFractionPct,
+          dailyNonPotableDemandL: targetSiteForSurrogate.dailyNonPotableDemandL,
+        }
         : null;
 
       const isOptIn = !!(body.useSurrogate || body.computeEngine === "SURROGATE");
@@ -283,8 +295,8 @@ export async function POST(request: NextRequest) {
         modelVersion: SCENARIO_MODEL_VERSION,
         source: "IN_MEMORY_CACHE",
         scenarioHash,
-        persisted: true,
-        persistenceStatus: "CACHED_VERIFIED",
+        persisted: cachePersisted,
+        persistenceStatus: cachePersisted ? "POSTGRESQL_PERSISTED" : "UNPERSISTED_CACHE_ONLY",
         scenario: cachedWithSensitivity,
         surrogatePrediction: cacheSurrogatePrediction,
         validation: {
@@ -328,7 +340,7 @@ export async function POST(request: NextRequest) {
     // 10. Warm in-memory L1 cache
     storeCachedScenario(
       scenarioHash,
-      fullResult as any,
+      fullResult as unknown as Parameters<typeof storeCachedScenario>[1],
       SCENARIO_CALCULATION_VERSION,
       SCENARIO_MODEL_VERSION,
       persistenceInputs
@@ -380,17 +392,17 @@ export async function POST(request: NextRequest) {
     const targetSiteForSurrogate = selectedSite || targetSites[0];
     const surrogateInput: SurrogateFeatureInput | null = targetSiteForSurrogate
       ? {
-          rainfallDepthMm: canonical.rainfallEventMm,
-          catchmentAreaSqM: targetSiteForSurrogate.roofAreaSqM,
-          runoffCoefficient: targetSiteForSurrogate.runoffCoefficient,
-          collectionEfficiency: targetSiteForSurrogate.collectionEfficiency,
-          addedStorageCapacityL: canonical.addedStorageCapacityL,
-          initialStorageRatio:
-            (targetSiteForSurrogate.currentTankStorageL || 0) /
-            Math.max(1, targetSiteForSurrogate.existingTankCapacityL || 20_000),
-          permeablePavementFractionPct: canonical.permeablePavementFractionPct,
-          dailyNonPotableDemandL: targetSiteForSurrogate.dailyNonPotableDemandL,
-        }
+        rainfallDepthMm: canonical.rainfallEventMm,
+        catchmentAreaSqM: targetSiteForSurrogate.roofAreaSqM,
+        runoffCoefficient: targetSiteForSurrogate.runoffCoefficient,
+        collectionEfficiency: targetSiteForSurrogate.collectionEfficiency,
+        addedStorageCapacityL: canonical.addedStorageCapacityL,
+        initialStorageRatio:
+          (targetSiteForSurrogate.currentTankStorageL || 0) /
+          Math.max(1, targetSiteForSurrogate.existingTankCapacityL || 20_000),
+        permeablePavementFractionPct: canonical.permeablePavementFractionPct,
+        dailyNonPotableDemandL: targetSiteForSurrogate.dailyNonPotableDemandL,
+      }
       : null;
 
     const isOptIn = !!(body.useSurrogate || body.computeEngine === "SURROGATE");
@@ -403,7 +415,7 @@ export async function POST(request: NextRequest) {
       isWithinDomain: domainCheck.isWithin,
     });
 
-    let surrogatePrediction: any = undefined;
+    let surrogatePrediction: unknown = undefined;
     let engineUsed: "DETERMINISTIC" | "SURROGATE" = "DETERMINISTIC";
     let fallbackReason: string | undefined = undefined;
 
@@ -464,6 +476,12 @@ export async function POST(request: NextRequest) {
       cacheStats: getScenarioCacheStats(),
     });
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 413 });
+    }
+    if (error instanceof InvalidJsonDepthError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to simulate scenario", details: String(error) },
       { status: 400 }
@@ -491,8 +509,11 @@ export async function GET(request: NextRequest) {
       calculationVersion: memoryCachedEntry.calculationVersion || SCENARIO_CALCULATION_VERSION,
       modelVersion: memoryCachedEntry.modelVersion || SCENARIO_MODEL_VERSION,
       inputs: memoryCachedEntry.inputs || {},
-      results: memoryCachedEntry.result,
-      provenance: (memoryCachedEntry.result as any).provenance || "SIMULATED",
+      results: memoryCachedEntry.result as unknown as Record<string, unknown>,
+      provenance:
+        typeof (memoryCachedEntry.result as unknown as Record<string, unknown>).provenance === "string"
+          ? ((memoryCachedEntry.result as unknown as Record<string, unknown>).provenance as string)
+          : "SIMULATED",
       createdAt: new Date(memoryCachedEntry.createdAt).toISOString(),
     } : null);
 
@@ -504,18 +525,55 @@ export async function GET(request: NextRequest) {
     }
 
     // Optional dynamic reproducibility verification
-    let verification: any = undefined;
-    const inputsObj = (targetRecord.inputs || {}) as Record<string, any>;
+    interface VerificationMeta {
+      verified: boolean;
+      exactMatch: boolean;
+      maxClosureDelta: number;
+      recomputedAt: string;
+    }
+    interface StoredScenarioInputShape {
+      canonicalInputs?: {
+        wardNumber?: number;
+        siteId?: string;
+        rainfallEventMm?: number;
+        captureEfficiencyBoostPct?: number;
+        addedStorageCapacityL?: number;
+        activeRechargeWells?: boolean;
+        permeablePavementFractionPct?: number;
+        interventionId?: string;
+      };
+      wardNumber?: number;
+      siteId?: string;
+      rainfallEventMm?: number;
+      captureEfficiencyBoostPct?: number;
+      addedStorageCapacityL?: number;
+      activeRechargeWells?: boolean;
+      permeablePavementFractionPct?: number;
+      interventionId?: string;
+      siteSnapshot?: CatchmentSite;
+      assumptions?: string[];
+      units?: Record<string, string>;
+    }
+    interface StoredScenarioResultShape {
+      siteId?: string;
+      interventionId?: string;
+      deltas?: { runoffAvoidedML?: number };
+      sensitivityAnalysis?: ReturnType<typeof evaluateScenarioSensitivity>;
+    }
+
+    let verification: VerificationMeta | undefined = undefined;
+    const inputsObj = (targetRecord.inputs || {}) as StoredScenarioInputShape;
+    const scenarioObj = (targetRecord.results || {}) as StoredScenarioResultShape;
 
     if (verifyParam) {
       try {
         const storedInputs = inputsObj.canonicalInputs || inputsObj;
         const targetWard = storedInputs.wardNumber || targetRecord.wardNumber;
-        const siteId = storedInputs.siteId || targetRecord.results?.siteId;
+        const siteId = storedInputs.siteId || scenarioObj.siteId;
 
         let verifySites: CatchmentSite[] = [];
         if (inputsObj.siteSnapshot) {
-          verifySites = [inputsObj.siteSnapshot as CatchmentSite];
+          verifySites = [inputsObj.siteSnapshot];
         } else if (siteId) {
           const siteRes = await getSiteById(siteId);
           if (siteRes.site) verifySites = [siteRes.site];
@@ -535,10 +593,10 @@ export async function GET(request: NextRequest) {
             activeRechargeWells: storedInputs.activeRechargeWells ?? true,
             permeablePavementFractionPct: storedInputs.permeablePavementFractionPct ?? 25,
             siteId,
-            interventionId: storedInputs.interventionId || targetRecord.results?.interventionId,
+            interventionId: storedInputs.interventionId || scenarioObj.interventionId,
           });
 
-          const storedAvoided = targetRecord.results?.deltas?.runoffAvoidedML ?? 0;
+          const storedAvoided = scenarioObj.deltas?.runoffAvoidedML ?? 0;
           const recomputedAvoided = recomputed.deltas?.runoffAvoidedML ?? 0;
           const closureDelta = Math.abs(storedAvoided - recomputedAvoided);
 
@@ -554,7 +612,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const scenarioObj = (targetRecord.results || {}) as Record<string, any>;
     let sensitivity = scenarioObj.sensitivityAnalysis;
     if (!sensitivity) {
       let sitesForSensitivity: CatchmentSite[] = [];

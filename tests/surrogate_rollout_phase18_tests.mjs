@@ -14,15 +14,9 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "fs";
-import path from "path";
 
 import {
   EXPECTED_CERTIFIED_CHECKSUM,
-  SURROGATE_MODEL_VERSION,
-  SOURCE_MODEL_VERSION,
-  FEATURE_SCHEMA_VERSION,
-  SURROGATE_OPERATIONAL_DOMAIN,
   verifyArtifactIntegrity,
   getSurrogateModelArtifact,
   setMockSurrogateArtifact,
@@ -46,7 +40,6 @@ import {
 
 import {
   evaluateShadowExecution,
-  DISAGREEMENT_TOLERANCE_ML,
 } from "../lib/domain/shadowEvaluator.ts";
 
 const BASE_URL = process.env.TEST_API_URL || "http://localhost:3000";

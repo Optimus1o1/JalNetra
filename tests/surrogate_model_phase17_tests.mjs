@@ -18,10 +18,8 @@ import fs from "fs";
 import path from "path";
 
 import {
-  SURROGATE_MODEL_VERSION,
   SOURCE_MODEL_VERSION,
   FEATURE_SCHEMA_VERSION,
-  SURROGATE_OPERATIONAL_DOMAIN,
   SurrogateFeatureInputSchema,
   isWithinSurrogateDomain,
   engineerSurrogateFeatures,

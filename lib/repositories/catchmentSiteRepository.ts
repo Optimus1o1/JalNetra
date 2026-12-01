@@ -14,7 +14,30 @@ export interface CatchmentSiteRepoSingleResult {
   fromDb: boolean;
 }
 
-function mapRowToCatchmentSite(row: any): CatchmentSite {
+interface CatchmentSiteDbRow {
+  site_key: string;
+  ward_number: number | string;
+  ward_name: string;
+  borough: string;
+  site_name: string;
+  site_type: string;
+  latitude: number | string;
+  longitude: number | string;
+  roof_area_sq_m: number | string;
+  open_ground_area_sq_m: number | string;
+  total_catchment_area_sq_m: number | string;
+  runoff_coefficient: number | string;
+  collection_efficiency: number | string;
+  existing_tank_capacity_l: number | string;
+  current_tank_storage_l: number | string;
+  daily_non_potable_demand_l: number | string;
+  soil_infiltration_rate_mm_hr: number | string;
+  depth_to_water_table_m: number | string;
+  recharge_suitability: string;
+  provenance: string | CatchmentSite["provenance"] | null;
+}
+
+function mapRowToCatchmentSite(row: CatchmentSiteDbRow): CatchmentSite {
   return {
     id: row.site_key,
     wardNumber: Number(row.ward_number),

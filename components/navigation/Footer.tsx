@@ -1,5 +1,4 @@
 import React from "react";
-import { Shield, ExternalLink, Globe, Database } from "lucide-react";
 import { JalNetraLogo } from "@/components/brand/JalNetraLogo";
 
 export const Footer: React.FC = () => {

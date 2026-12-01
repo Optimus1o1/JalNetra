@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { executeAndLogSimulation, getRecentSimulationRuns } from "@/lib/services/simulationService";
 import { SimulationScenarioRequest } from "@/lib/types";
 import { clampNumber } from "@/lib/security/sanitize";
+import {
+  InvalidJsonDepthError,
+  PayloadTooLargeError,
+  readBoundedJsonBody,
+} from "@/lib/security/requestBody";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as Partial<SimulationScenarioRequest>;
+    const body = await readBoundedJsonBody<Partial<SimulationScenarioRequest>>(request);
 
     const inputs: SimulationScenarioRequest = {
       rainfallMultiplier: clampNumber(body.rainfallMultiplier, 0.1, 10.0, 1.25),
@@ -49,6 +54,12 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 413 });
+    }
+    if (error instanceof InvalidJsonDepthError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to compute scenario simulation", details: String(error) },
       { status: 400 }

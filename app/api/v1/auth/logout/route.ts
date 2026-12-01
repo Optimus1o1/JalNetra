@@ -1,33 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/security/auth";
 import {
-  SESSION_COOKIE_NAME,
-  verifySessionToken,
-} from "@/lib/security/auth";
+  extractSessionTokenFromRequest,
+  extractTrustedClientIp,
+} from "@/lib/security/orgAuth";
 import { logAuditEvent } from "@/lib/security/auditLog";
+import { revokeSessionById } from "@/lib/repositories/identityRepository";
 
 export async function POST(request: NextRequest) {
-  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const token = extractSessionTokenFromRequest(request);
   const session = token ? verifySessionToken(token) : null;
-
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-  const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : realIp || "127.0.0.1";
+  const ip = extractTrustedClientIp(request);
 
   if (session) {
+    await revokeSessionById({
+      sessionId: session.sessionId,
+      actorId: session.callSign,
+      userId: session.userId,
+      reason: "USER_LOGOUT",
+      ip,
+    });
+
     logAuditEvent(
       "AUTH_SUCCESS",
       session.callSign,
       ip,
-      `Operator logged out. Clearance ${session.clearance.toUpperCase()} session terminated.`
+      `Session terminated via logout (${session.accountType ?? "OPERATOR"}).`
     );
   }
 
   const response = NextResponse.json({
     status: "success",
-    message: "Operator session successfully terminated.",
+    message: "Session successfully terminated.",
   });
 
-  // Clear cookie
   response.cookies.set({
     name: SESSION_COOKIE_NAME,
     value: "",
