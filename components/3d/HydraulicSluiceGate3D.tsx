@@ -983,7 +983,7 @@ export const HydraulicSluiceGate3D: React.FC = () => {
         </div>
 
         <div className="bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80 shadow-xs">
-          <div className="text-slate-400 text-[10px] uppercase font-semibold">SCADA INTERLOCK DISPATCH</div>
+          <div className="text-slate-400 text-[10px] uppercase font-semibold">SIMULATED INTERLOCK MODEL</div>
           <div
             className={`font-bold text-xs mt-1 uppercase ${
               gateState === "locked" ? "text-rose-400" : "text-emerald-400"

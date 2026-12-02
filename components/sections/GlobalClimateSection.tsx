@@ -27,9 +27,9 @@ export const GlobalClimateSection: React.FC = () => {
           </p>
         </div>
 
-        <Badge variant="cyan" size="md">
+        <Badge variant="amber" size="md">
           <Satellite className="w-3 h-3 mr-1" />
-          {lastUpdated}
+          SIMULATED DEMO DATA • {lastUpdated}
         </Badge>
       </div>
 

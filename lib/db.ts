@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
@@ -21,20 +23,85 @@ declare global {
   var dbHealthCache: { status: DatabaseHealthStatus; expiresAt: number } | undefined;
 }
 
+function resolveStrictSslCa(connectionString: string): string | undefined {
+  const inlinePem = process.env.JALNETRA_DB_SSL_CA_PEM?.trim();
+  if (inlinePem) {
+    return inlinePem.replace(/\\n/g, "\n");
+  }
+
+  const candidatePaths = [
+    process.env.JALNETRA_DB_SSL_CA_PATH?.trim(),
+    process.env.PGSSLROOTCERT?.trim(),
+    process.env.NODE_EXTRA_CA_CERTS?.trim(),
+  ].filter((p): p is string => Boolean(p));
+
+  const isSupabaseHost =
+    connectionString.includes(".supabase.co") ||
+    connectionString.includes(".pooler.supabase.com");
+  const bundledSupabaseCaPath = path.join(process.cwd(), "certs", "supabase-prod-ca-2021.crt");
+
+  for (const rawPath of candidatePaths) {
+    const resolved = path.isAbsolute(rawPath)
+      ? rawPath
+      : path.resolve(/*turbopackIgnore: true*/ process.cwd(), rawPath);
+    if (fs.existsSync(/*turbopackIgnore: true*/ resolved)) {
+      return fs.readFileSync(/*turbopackIgnore: true*/ resolved, "utf8");
+    }
+  }
+  if (isSupabaseHost && fs.existsSync(bundledSupabaseCaPath)) {
+    return fs.readFileSync(bundledSupabaseCaPath, "utf8");
+  }
+  return undefined;
+}
+
+function stripSslQueryParams(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of [
+      "sslmode",
+      "sslrootcert",
+      "sslcert",
+      "sslkey",
+      "sslpassword",
+      "uselibpqcompat",
+    ]) {
+      parsed.searchParams.delete(key);
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 function createPool(): pg.Pool | null {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) return null;
+  const rawConnectionString = process.env.DATABASE_URL;
+  if (!rawConnectionString) return null;
 
   try {
-    const isLocal =
-      connectionString.includes("localhost") ||
-      connectionString.includes("127.0.0.1") ||
-      connectionString.includes("sslmode=disable");
+    const isLocalLoopback =
+      rawConnectionString.includes("localhost") ||
+      rawConnectionString.includes("127.0.0.1");
+    const hasDisableMode = rawConnectionString.includes("sslmode=disable");
+    const isLocal = isLocalLoopback || (hasDisableMode && isLocalLoopback);
     const strictSsl =
       process.env.JALNETRA_DB_SSL_REJECT_UNAUTHORIZED?.trim().toLowerCase() === "true";
+
+    const sslConfig: pg.PoolConfig["ssl"] = isLocal
+      ? false
+      : strictSsl
+        ? (() => {
+            const ca = resolveStrictSslCa(rawConnectionString);
+            return ca ? { rejectUnauthorized: true, ca } : { rejectUnauthorized: true };
+          })()
+        : { rejectUnauthorized: false };
+
+    // Strip ssl* URL query params so pg-connection-string inside pg.Client
+    // does not overwrite our explicit `ssl` CA & rejectUnauthorized settings.
+    const connectionString = isLocal ? rawConnectionString : stripSslQueryParams(rawConnectionString);
+
     const pool = new pg.Pool({
       connectionString,
-      ssl: isLocal ? false : { rejectUnauthorized: strictSsl },
+      ssl: sslConfig,
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000,

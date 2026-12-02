@@ -223,29 +223,29 @@ export const MissionControlCockpit: React.FC<MissionControlCockpitProps> = ({
       <div className="w-full bg-[#080d16] border-b border-[#1c2638] px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-3 text-[10px] font-mono shrink-0">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             <span className="text-slate-500">INSAT-3DR:</span>
-            <span className="text-emerald-400 font-medium">NOMINAL (12m delay)</span>
+            <span className="text-amber-300 font-medium">DEMO BASELINE</span>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             <span className="text-slate-500">GPM IMERG:</span>
-            <span className="text-slate-200 font-medium">SYNCED</span>
+            <span className="text-slate-200 font-medium">SIMULATED DEMO DATA</span>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
             <span className="text-slate-500">SENTINEL-1 SAR:</span>
-            <span className="text-sky-300 font-medium">PASS 04:18Z (+38m)</span>
+            <span className="text-sky-300 font-medium">DEMO PASS MODEL</span>
           </div>
 
           <div className="hidden xl:flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             <span className="text-slate-500">ALIPORE S-BAND:</span>
             <span className="text-slate-300">2.8 GHz // R-MAX 250km</span>
-            <span className="px-1 py-0.2 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-500/30 text-[9px]">
-              SWEEP ACTIVE
+            <span className="px-1 py-0.2 rounded bg-amber-950/40 text-amber-300 border border-amber-500/30 text-[9px]">
+              SIMULATED SWEEP
             </span>
           </div>
         </div>
@@ -1011,8 +1011,8 @@ export const MissionControlCockpit: React.FC<MissionControlCockpitProps> = ({
                 <span className="text-[10px] font-mono text-sky-400 font-bold uppercase">
                   [SEC_04 // DISPATCH_SIM]
                 </span>
-                <span className="px-1.5 py-0.2 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-500/40 text-[9px] font-mono">
-                  HYDRO-ENGINE
+                <span className="px-1.5 py-0.2 rounded bg-amber-950/40 text-amber-300 border border-amber-500/40 text-[9px] font-mono">
+                  SIMULATED DEMO
                 </span>
               </div>
               <h4 className="text-xs font-bold text-slate-100 uppercase tracking-wide mt-1">
@@ -1096,17 +1096,17 @@ export const MissionControlCockpit: React.FC<MissionControlCockpitProps> = ({
                 {isDispatching ? (
                   <>
                     <span className="w-3 h-3 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
-                    EXECUTING DISPATCH PROTOCOL...
+                    SIMULATING ADVISORY SCENARIO...
                   </>
                 ) : dispatchExecuted ? (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    DISPATCH TRANSMITTED TO KMC SUMPS
+                    ADVISORY SIMULATION LOGGED (NON-OPERATIONAL)
                   </>
                 ) : (
                   <>
                     <Zap className="w-3.5 h-3.5 text-sky-400" />
-                    EXECUTE HYDRAULIC DISPATCH // CELL-DELTA
+                    RUN HYDRAULIC ADVISORY SIMULATION
                   </>
                 )}
               </button>

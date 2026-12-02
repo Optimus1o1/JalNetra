@@ -216,7 +216,7 @@ export const AlertsSection: React.FC = () => {
                         loading={acknowledgingId === alert.id}
                         onClick={() => handleAcknowledge(alert.id)}
                       >
-                        Acknowledge & Dispatch
+                        Review &amp; Log Advisory
                       </Button>
                     )}
                   </div>

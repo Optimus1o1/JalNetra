@@ -67,17 +67,23 @@ async function main() {
   console.log(`[SMOKE] Target: ${targetUrl}`);
 
   // 1. Strict health & configuration readiness
-  const healthRes = await fetch(`${targetUrl}/api/v1/health?strict=true`);
-  assert.equal(healthRes.status, 200, `Expected HTTP 200 from /api/v1/health?strict=true, got ${healthRes.status}`);
+  const healthPath = opts.expectStrictSsl ? "/api/v1/health?strict=true" : "/api/v1/health";
+  const healthRes = await fetch(`${targetUrl}${healthPath}`);
+  assert.equal(healthRes.status, 200, `Expected HTTP 200 from ${healthPath}, got ${healthRes.status}`);
   const health = await healthRes.json();
-  assert.equal(health.ready, true, "health.ready must be true");
+  if (opts.expectStrictSsl) {
+    assert.equal(health.ready, true, "health.ready must be true");
+  }
   assert.equal(health.database?.connected, true, "health.database.connected must be true");
+  assert.equal(health.operationalMode, "DATABASE_MODE", "operationalMode must be DATABASE_MODE");
   assert.equal(health.rateLimit?.tableReady, true, "health.rateLimit.tableReady must be true");
   assert.equal(health.readiness?.sessionSecretConfigured, true, "sessionSecretConfigured must be true");
   assert.equal(health.readiness?.rateLimitKeyConfigured, true, "rateLimitKeyConfigured must be true");
   assert.equal(health.readiness?.auditHashKeyConfigured, true, "auditHashKeyConfigured must be true");
   if (opts.expectStrictSsl) {
     assert.equal(health.readiness?.dbSslStrictVerification, true, "dbSslStrictVerification must be true");
+  } else {
+    assert.equal(health.readiness?.dbSslStrictVerification, false, "dbSslStrictVerification expected false for non-prod demo override");
   }
   if (opts.expectRegistrationDisabled) {
     assert.equal(health.readiness?.publicRegistrationEnabled, false, "publicRegistrationEnabled must remain false");

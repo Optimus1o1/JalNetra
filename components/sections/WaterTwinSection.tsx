@@ -73,13 +73,13 @@ export const WaterTwinSection: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-400 font-mono mt-1">
-            Real-time stage gauges, tidal lock gate actuators, sump pumps & water quality anomaly detection
+            Simulated stage gauges, advisory sluice interlock model &amp; anomaly detection (SIMULATED DEMO DATA)
           </p>
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-xs text-emerald-400 bg-emerald-950/40 px-3 py-1.5 rounded-lg border border-emerald-500/30">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>8 of 8 IoT Nodes Active</span>
+        <div className="flex items-center gap-2 font-mono text-xs text-amber-300 bg-amber-950/40 px-3 py-1.5 rounded-lg border border-amber-500/30">
+          <ShieldCheck className="w-4 h-4 text-amber-400" />
+          <span>8 Simulated Nodes (Demo Baseline)</span>
         </div>
       </div>
 

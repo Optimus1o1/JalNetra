@@ -103,12 +103,12 @@ export function SensorsSection({ onNavigateToPlanner }: SensorsSectionProps) {
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
               <h1 className="text-2xl font-bold tracking-tight text-white font-sans">
-                IoT Sensor Telemetry & Storage Digital Fleet
+                Simulated Sensor Telemetry &amp; Storage Digital Fleet
               </h1>
-              <Badge variant="cyan">EDGE TELEMETRY</Badge>
+              <Badge variant="amber">SIMULATED DEMO DATA</Badge>
             </div>
             <p className="text-sm text-slate-400 mt-1">
-              Live multi-modal sensory grid across Kolkata: Rainwater Cisterns, Pumping Sumps, Piezometers, and AWS Rain Gauges.
+              Simulated multi-modal sensor fleet across calibrated Kolkata sites (Non-Operational Demonstration Telemetry).
             </p>
           </div>
 

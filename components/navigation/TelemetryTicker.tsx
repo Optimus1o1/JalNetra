@@ -26,10 +26,10 @@ export const TelemetryTicker: React.FC = () => {
     <div className="w-full bg-[#050811]/90 backdrop-blur-md border-b border-slate-800/60 py-1.5 px-4 text-xs z-40">
       <div className="flex items-center justify-between gap-4 max-w-7xl mx-auto">
         <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="font-semibold tracking-wider text-slate-300 uppercase">TELEMETRY FEED</span>
+          <span className="w-2 h-2 rounded-full bg-amber-400" />
+          <span className="font-semibold tracking-wider text-amber-200 uppercase">SIMULATED DEMO DATA</span>
           <span className="text-slate-600 hidden sm:inline">/</span>
-          <span className="text-cyan-400 font-medium hidden sm:inline">LIVE NRT</span>
+          <span className="text-cyan-400 font-medium hidden sm:inline">CALIBRATED BASELINE</span>
         </div>
 
         {/* Streamlined Ticker Indicators */}
@@ -37,25 +37,25 @@ export const TelemetryTicker: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <Satellite className="w-3.5 h-3.5 text-cyan-400" />
             <span className="text-slate-500">GPM IMERG:</span>
-            <span className="text-slate-200 font-medium">0.1° NRT [SYNCED]</span>
+            <span className="text-slate-200 font-medium">DEMO SNAPSHOT (2026-09-17)</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <Waves className="w-3.5 h-3.5 text-sky-400" />
-            <span className="text-slate-500">ENSO:</span>
+            <span className="text-slate-500">ENSO (SIM):</span>
             <span className="text-slate-200 font-medium">+{enso.nino34AnomalyC.toFixed(2)}°C</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <Activity className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-slate-500">IOD:</span>
+            <span className="text-slate-500">IOD (SIM):</span>
             <span className="text-emerald-400 font-medium">+{iod.dmiAnomalyC.toFixed(2)}°C</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-            <span className="text-slate-500">STATUS:</span>
-            <span className="text-amber-400 font-semibold">2 ADVISORIES</span>
+            <span className="text-slate-500">SCENARIO:</span>
+            <span className="text-amber-400 font-semibold">2 SIMULATED ADVISORIES</span>
           </div>
         </div>
 

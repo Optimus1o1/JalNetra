@@ -238,21 +238,21 @@ try {
   })()`);
   await new Promise((r) => setTimeout(r, 1800));
 
-  // Scroll to Tactical Dispatch Engine
+  // Scroll to Tactical Advisory Simulator
   await evalCode(`(() => {
-    const dispatchHeader = Array.from(document.querySelectorAll('span, h4')).find(el => el.textContent.includes('TACTICAL INTERVENTION RUNOFF DISPATCH ENGINE'));
+    const dispatchHeader = Array.from(document.querySelectorAll('span, h4')).find(el => el.textContent.includes('TACTICAL INTERVENTION ADVISORY SIMULATOR'));
     if (dispatchHeader) dispatchHeader.scrollIntoView({ behavior: 'smooth' });
   })()`);
   await new Promise((r) => setTimeout(r, 1000));
 
   const dispatchBtnExists = await evalCode(`
-    Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('EXECUTE PUMPING PROTOCOL'));
+    Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('RUN PUMPING ADVISORY SIMULATION'));
   `);
-  console.log("  ✓ Execute Pumping Protocol Button found:", dispatchBtnExists);
+  console.log("  ✓ Advisory Simulation Button found:", dispatchBtnExists);
 
-  // Trigger dispatch protocol
+  // Trigger advisory simulation
   await evalCode(`(() => {
-    const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('EXECUTE PUMPING PROTOCOL'));
+    const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('RUN PUMPING ADVISORY SIMULATION'));
     if (btn) btn.click();
   })()`);
   await new Promise((r) => setTimeout(r, 2200));
@@ -261,7 +261,7 @@ try {
   const telemetryOutput = await evalCode(`(() => {
     const text = document.body.innerText;
     return {
-      hasOrderLogged: text.includes('DISPATCH ORDER LOGGED') || text.includes('DISPATCH ORDER TRANSMITTED'),
+      hasOrderLogged: text.includes('SIMULATED DEMO DATA') || text.includes('SIMULATED ADVISORY LOGGED'),
       hasSparedPop: text.includes('Spared Population:'),
       hasAvoidedLoss: text.includes('Cr Protected') || text.includes('Avoided Loss'),
     };

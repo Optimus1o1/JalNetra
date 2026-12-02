@@ -19,10 +19,10 @@
 Ensure `.env` in the project root contains:
 ```env
 # Production PostgreSQL + PostGIS (Supabase)
-DATABASE_URL="postgresql://jalnetra_app:JalNetra2026PostgresSecure%21@db.mmnwbougzgmcootdggqv.supabase.co:5432/postgres"
+DATABASE_URL="postgresql://<DB_USER>:<REDACTED_PASSWORD>@<PROJECT_DB_HOST>:5432/postgres?sslmode=verify-full"
 
 # Telemetry Ingestion Secret
-TELEMETRY_INGESTION_KEY="jn_telemetry_edge_secure_2026"
+TELEMETRY_INGESTION_KEY="<REDACTED_TELEMETRY_INGESTION_KEY>"
 
 # Optional Policy Controls
 SURROGATE_ROUTING_POLICY="SURROGATE_OPT_IN"

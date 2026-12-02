@@ -176,13 +176,13 @@ export default function JalNetraApp() {
                   <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white font-sans">
                     Hooghly-Kolkata Basin Mission Cockpit
                   </h2>
-                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-950/60 text-emerald-400 border border-emerald-500/30">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    CIRCULAR WATER DIGITAL TWIN // 144 WARDS
+                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-950/60 text-amber-300 border border-amber-500/40">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    SIMULATED DEMO DATA // 144 WARDS
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-400 font-mono mt-1">
-                  Unified urban rainwater intelligence, storage headroom telemetry & tactical dispatch deck
+                  Simulated urban rainwater intelligence, calibrated storage headroom & non-operational advisory deck
                 </p>
               </div>
 
@@ -298,12 +298,12 @@ export default function JalNetraApp() {
                 />
 
                 <StatCard
-                  label="IoT Monitoring Node Fleet"
+                  label="Simulated Sensor Node Fleet"
                   value="12 / 12"
-                  unit="Active Sensors & Tanks"
+                  unit="SIMULATED DEMO DATA"
                   icon={<Activity className="w-5 h-5" />}
                   status="ok"
-                  trend={{ direction: "neutral", label: "3 RWH Tanks Monitored", isPositive: true }}
+                  trend={{ direction: "neutral", label: "3 Simulated RWH Tanks", isPositive: true }}
                   onClick={() => setActiveScreen("sensors")}
                 />
 
@@ -330,7 +330,7 @@ export default function JalNetraApp() {
                       Spatial Digital Twin & Ward Inundation Canvas
                     </h3>
                     <p className="text-xs font-mono text-slate-400">
-                      Real-time fusion of GPM precipitation, DEM elevation, drainage sumps & RWH buffers
+                      Simulated fusion of calibrated GPM rainfall scenarios, DEM elevation, drainage sumps &amp; RWH buffers
                     </p>
                   </div>
                   <Button
@@ -356,7 +356,7 @@ export default function JalNetraApp() {
                       onClick={() => setActiveSimulationResult(null)}
                       className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 text-[10px] cursor-pointer"
                     >
-                      Revert to Live Telemetry
+                      Revert to Demo Baseline
                     </button>
                   </div>
                 )}
@@ -415,7 +415,7 @@ export default function JalNetraApp() {
                             onClick={() => setActiveScreen("alerts")}
                             className="text-[10px] font-mono text-cyan-300 hover:underline cursor-pointer"
                           >
-                            DISPATCH ACTION →
+                            REVIEW ADVISORY →
                           </button>
                         </div>
                       </div>

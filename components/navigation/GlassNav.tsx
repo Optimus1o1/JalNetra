@@ -87,7 +87,7 @@ export const GlassNav: React.FC<GlassNavProps> = ({
     { id: "buildings", label: "Buildings", icon: Building2, href: "/#buildings", badge: "New" },
     { id: "planner", label: "Interventions", icon: Layers, href: "/#planner" },
     { id: "water-balance", label: "Water Balance", icon: Droplets, href: "/#water-balance" },
-    { id: "storm-mode", label: "Storm Mode", icon: Zap, href: "/#storm-mode", badge: "Live" },
+    { id: "storm-mode", label: "Storm Mode", icon: Zap, href: "/#storm-mode", badge: "Sim" },
     { id: "sensors", label: "IoT & Tanks", icon: Activity, href: "/#sensors" },
     { id: "water-twin", label: "Spatial Twin", icon: Waves, href: "/#water-twin" },
     { id: "vulnerability", label: "Vulnerability", icon: ShieldAlert, href: "/#vulnerability" },
@@ -118,7 +118,7 @@ export const GlassNav: React.FC<GlassNavProps> = ({
         {/* Brand Lockup with Bespoke JalNetra Logo */}
         <div className="flex items-center gap-3 shrink-0">
           <Link href="/" className="flex items-center gap-3 group">
-            <JalNetraLogo variant="full" size="md" badgeText="OPS-COMMAND" />
+            <JalNetraLogo variant="full" size="md" badgeText="DEMO TWIN" />
             <div className="hidden 2xl:flex items-center gap-1.5 pl-3 border-l border-slate-800 text-[10px] font-mono text-slate-400 whitespace-nowrap">
               <span className="text-slate-500">BASIN-01:</span>
               <span className="text-cyan-400/90 font-medium">HOOGHLY DELTA [22.57°N 88.36°E]</span>
@@ -157,9 +157,9 @@ export const GlassNav: React.FC<GlassNavProps> = ({
         {/* Right Status Indicators & Security Authentication */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#090e1b] border border-slate-800 text-[10px] font-mono text-slate-300 whitespace-nowrap shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
-            <span className="text-slate-400">RADAR:</span>
-            <span className="text-emerald-400 font-semibold">SWEEP ACTIVE</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+            <span className="text-slate-400">MODE:</span>
+            <span className="text-amber-300 font-semibold">SIMULATED DEMO DATA</span>
           </div>
 
           {session ? (

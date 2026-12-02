@@ -220,19 +220,19 @@ export const BuildingIntelligenceSection: React.FC = () => {
     {
       id: "water",
       label: "Water Management",
-      badge: "LIVE",
+      badge: "DEMO — NOT CUSTOMER DATA",
       icon: <Droplets className="w-3.5 h-3.5" />,
     },
     {
       id: "optimization",
       label: "Storage & Optimization",
-      badge: "LIVE",
+      badge: "DB",
       icon: <History className="w-3.5 h-3.5" />,
     },
     {
       id: "maintenance",
       label: "Maintenance & Health",
-      badge: "LIVE",
+      badge: "DB",
       icon: <ShieldCheck className="w-3.5 h-3.5" />,
     },
     {

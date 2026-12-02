@@ -93,11 +93,11 @@ export const CockpitTacticalDispatch: React.FC<CockpitTacticalDispatchProps> = (
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-cyan-400" />
             <span className="text-xs font-mono font-bold text-cyan-400 uppercase tracking-wider">
-              TACTICAL INTERVENTION RUNOFF DISPATCH ENGINE
+              TACTICAL INTERVENTION ADVISORY SIMULATOR
             </span>
           </div>
           <p className="text-xs text-slate-400 font-mono mt-0.5">
-            Real-time hydrodynamic hydraulic relief solver • Computes tidal head delta & pump capacity
+            Simulated hydrodynamic relief calculator (Non-Operational) • Models tidal head delta &amp; advisory pump capacity
           </p>
         </div>
 
@@ -121,8 +121,8 @@ export const CockpitTacticalDispatch: React.FC<CockpitTacticalDispatchProps> = (
             <h4 className="text-xs font-semibold text-slate-200 uppercase tracking-wider font-mono">
               Intervention Parameters
             </h4>
-            <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 border border-cyan-800/40 px-2 py-0.5 rounded">
-              LIVE SOLVER
+            <span className="text-[10px] font-mono text-amber-300 bg-amber-950/60 border border-amber-500/40 px-2 py-0.5 rounded">
+              SIMULATED DEMO DATA
             </span>
           </div>
 
@@ -222,9 +222,11 @@ export const CockpitTacticalDispatch: React.FC<CockpitTacticalDispatchProps> = (
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
-                <span className="text-slate-200 font-semibold block">SLUICE #4 TIDAL GATE</span>
+                <span className="text-slate-200 font-semibold block">SIMULATED SLUICE #4 GATE</span>
                 <span className="text-[10px] text-slate-400">
-                  {sluice4Locked ? "Locked closed (Anti-backflow)" : "Open (Tidal monitoring active)"}
+                  {sluice4Locked
+                    ? "Simulated lock closed (Non-operational)"
+                    : "Simulated open state (Advisory model)"}
                 </span>
               </div>
             </div>
@@ -236,7 +238,7 @@ export const CockpitTacticalDispatch: React.FC<CockpitTacticalDispatchProps> = (
                   : "bg-slate-800 text-slate-300 border-slate-700 hover:text-white"
               }`}
             >
-              {sluice4Locked ? "LOCKED" : "ARM LOCK"}
+              {sluice4Locked ? "SIMULATED LOCK" : "SIMULATE LOCK"}
             </button>
           </div>
         </div>
@@ -296,17 +298,17 @@ export const CockpitTacticalDispatch: React.FC<CockpitTacticalDispatchProps> = (
             }
           >
             {isDispatching
-              ? "COMPUTING DISPATCH..."
+              ? "RUNNING ADVISORY SIMULATION..."
               : dispatchExecuted
-              ? "DISPATCH ORDER TRANSMITTED (100%)"
-              : "EXECUTE PUMPING PROTOCOL"}
+              ? "SIMULATED ADVISORY LOGGED (NON-OPERATIONAL)"
+              : "RUN PUMPING ADVISORY SIMULATION"}
           </Button>
 
           {dispatchTelemetry && (
             <div className="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-[11px] font-mono text-emerald-300 space-y-1 animate-in fade-in">
               <div className="flex items-center justify-between">
                 <span className="font-bold">RUN ID: {dispatchTelemetry.runId}</span>
-                <span className="text-emerald-400 font-semibold">DISPATCH ORDER LOGGED</span>
+                <span className="text-amber-300 font-semibold">SIMULATED DEMO DATA</span>
               </div>
               <div className="flex items-center justify-between text-[10px] text-slate-300">
                 <span>Spared Population: ~{dispatchTelemetry.sparedPopulation.toLocaleString()} citizens</span>
